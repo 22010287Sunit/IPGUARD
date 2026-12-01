@@ -1,0 +1,20 @@
+# Local credentials and secrets
+.env
+.env.*
+!.env.example
+*.secret
+*.secrets
+
+# Java / Maven output
+target/
+**/target/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# OS generated files
+.DS_Store
+Thumbs.db
+desktop.ini
