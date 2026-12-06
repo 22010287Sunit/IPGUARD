@@ -4,12 +4,17 @@ import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -19,8 +24,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @Testcontainers
-@SpringBootTest
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureMockMvc
+@TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 class AuthenticationIntegrationTest {
     static final String ADMIN="auth-admin@example.invalid", PASSWORD="auth-test-password";
     @Container static final MySQLContainer<?> MYSQL=new MySQLContainer<>("mysql:8.4")
@@ -33,6 +39,30 @@ class AuthenticationIntegrationTest {
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate jdbc;
     @Autowired PasswordEncoder encoder;
+    @LocalServerPort int port;
+
+    @Test @Order(1) void rawCookieCsrfTokenWorksForSpaAndWrongTokenIsForbidden() throws Exception {
+        HttpClient client=HttpClient.newHttpClient();
+        URI meUri=URI.create("http://localhost:"+port+"/api/auth/me");
+        HttpResponse<String> initial=client.send(HttpRequest.newBuilder(meUri).GET().build(),HttpResponse.BodyHandlers.ofString());
+        assertThat(initial.statusCode()).isEqualTo(401);
+        String csrfSetCookie=initial.headers().allValues("Set-Cookie").stream()
+                .filter(value -> value.startsWith("XSRF-TOKEN="))
+                .findFirst().orElseThrow(() -> new AssertionError("GET response did not set XSRF-TOKEN; status="+
+                        initial.statusCode()+", headers="+initial.headers().map()));
+        String csrfValue=csrfSetCookie.substring("XSRF-TOKEN=".length()).split(";",2)[0];
+        String body="{\"email\":\""+ADMIN+"\",\"password\":\""+PASSWORD+"\"}";
+        URI loginUri=URI.create("http://localhost:"+port+"/api/auth/login");
+        HttpRequest good=HttpRequest.newBuilder(loginUri).header("Content-Type","application/json")
+                .header("Cookie","XSRF-TOKEN="+csrfValue).header("X-XSRF-TOKEN",csrfValue)
+                .POST(HttpRequest.BodyPublishers.ofString(body)).build();
+        assertThat(client.send(good,HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(200);
+
+        HttpRequest bad=HttpRequest.newBuilder(loginUri).header("Content-Type","application/json")
+                .header("Cookie","XSRF-TOKEN="+csrfValue).header("X-XSRF-TOKEN","incorrect-token")
+                .POST(HttpRequest.BodyPublishers.ofString(body)).build();
+        assertThat(client.send(bad,HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(403);
+    }
 
     @Test void activeUserCanLoginAndMeReturnsRolesAndAudit() throws Exception {
         int loginSuccessesBefore=auditCount("LOGIN_SUCCESS");
