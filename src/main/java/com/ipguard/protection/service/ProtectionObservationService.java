@@ -1,0 +1,167 @@
+package com.ipguard.protection.service;
+
+import com.ipguard.domain.identity.AppUser;
+import com.ipguard.domain.protection.ProtectionObservation;
+import com.ipguard.protection.api.ProtectionApiMapper;
+import com.ipguard.protection.api.ProtectionApiModels.CreateProtectionObservationRequest;
+import com.ipguard.protection.api.ProtectionApiModels.ProtectionObservationResponse;
+import com.ipguard.product.service.AuditEventWriter;
+import com.ipguard.product.service.GlobalPermissionAuthorizer;
+import com.ipguard.product.api.ProductApiModels.PageResponse;
+import com.ipguard.product.service.ProductApiExceptions.Conflict;
+import com.ipguard.product.service.ProductApiExceptions.NotFound;
+import com.ipguard.repository.identity.AppUserRepository;
+import com.ipguard.repository.patent.SourceReferenceRepository;
+import com.ipguard.repository.protection.ProtectionObservationRepository;
+import com.ipguard.repository.protection.ProtectionRecordRepository;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.security.core.Authentication;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+
+@Service
+public class ProtectionObservationService {
+    private final ProtectionObservationRepository observations;
+    private final ProtectionRecordRepository records;
+    private final SourceReferenceRepository sources;
+    private final AppUserRepository users;
+    private final GlobalPermissionAuthorizer authorizer;
+    private final AuditEventWriter audit;
+
+    public ProtectionObservationService(ProtectionObservationRepository observations,
+            ProtectionRecordRepository records, SourceReferenceRepository sources,
+            AppUserRepository users, GlobalPermissionAuthorizer authorizer, AuditEventWriter audit) {
+        this.observations = observations;
+        this.records = records;
+        this.sources = sources;
+        this.users = users;
+        this.authorizer = authorizer;
+        this.audit = audit;
+    }
+
+    @Transactional
+    public ProtectionObservationResponse create(long recordId, CreateProtectionObservationRequest request,
+                                                 Authentication authentication) {
+        long actor = authorizer.requireGlobal(authentication, "CREATE_EDIT");
+        if (!records.existsById(recordId)) throw new NotFound("Protection record", recordId);
+        if (request.sourceReferenceId() != null && !sources.existsById(request.sourceReferenceId())) {
+            throw new NotFound("Source reference", request.sourceReferenceId());
+        }
+        Long supersedesId = request.supersedesObservationId();
+        String correctionReason = clean(request.correctionReason());
+        if (supersedesId != null) {
+            ProtectionObservation predecessor = observations.findById(supersedesId)
+                    .orElseThrow(() -> new NotFound("Protection observation", supersedesId));
+            if (!predecessor.getProtectionRecordId().equals(recordId)) {
+                throw new Conflict("A correction must supersede an observation for the same protection record.",
+                        "INVALID_OBSERVATION_CORRECTION");
+            }
+            if (observations.existsBySupersedesObservationId(supersedesId)) {
+                throw new Conflict("This observation has already been superseded.", "OBSERVATION_ALREADY_SUPERSEDED");
+            }
+        }
+        ProtectionObservation observation = observations.saveAndFlush(new ProtectionObservation(recordId,
+                request.reportedStatus().trim(), request.startDate(), request.endDate(),
+                clean(request.dateSemantics()), request.sourceReferenceId(), request.observedAt(),
+                Instant.now(), actor, supersedesId, correctionReason));
+        ProtectionObservationResponse response = views(List.of(observation)).getFirst();
+        audit.write(actor, "PROTECTION_OBSERVATION", observation.getProtectionObservationId(),
+                "PROTECTION_OBSERVATION_CREATED", null, response);
+        return response;
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponse<ProtectionObservationResponse> history(long recordId, int page, int size,
+            Authentication authentication) {
+        authorizer.requireGlobal(authentication, "READ");
+        if (!records.existsById(recordId)) throw new NotFound("Protection record", recordId);
+        Page<ProtectionObservation> result = observations.findByProtectionRecordId(recordId,
+                PageRequest.of(page, size, Sort.by(Sort.Order.desc("recordedAt"),
+                        Sort.Order.desc("protectionObservationId"))));
+        return new PageResponse<>(views(result.getContent()), result.getNumber(), result.getSize(),
+                result.getTotalElements(), result.getTotalPages());
+    }
+
+    @Transactional(readOnly = true)
+    public ProtectionObservationResponse get(long observationId, Authentication authentication) {
+        authorizer.requireGlobal(authentication, "READ");
+        return views(List.of(find(observationId))).getFirst();
+    }
+
+    @Transactional
+    public ProtectionObservationResponse submit(long observationId, Authentication authentication) {
+        long actor = authorizer.requireGlobal(authentication, "CREATE_EDIT");
+        ProtectionObservation observation = find(observationId);
+        if (!"UNVERIFIED".equals(observation.getVerificationState())) {
+            throw new Conflict("Only UNVERIFIED observations can be submitted for review.",
+                    "INVALID_VERIFICATION_TRANSITION");
+        }
+        ProtectionObservationResponse before = views(List.of(observation)).getFirst();
+        observation.submit();
+        observations.flush();
+        ProtectionObservationResponse after = views(List.of(observation)).getFirst();
+        audit.write(actor, "PROTECTION_OBSERVATION", observationId,
+                "PROTECTION_OBSERVATION_SUBMITTED", before, after);
+        return after;
+    }
+
+    @Transactional
+    public ProtectionObservationResponse decide(long observationId, String decision,
+            Authentication authentication) {
+        long actor = authorizer.requireGlobal(authentication, "VERIFY");
+        if (!"VERIFIED".equals(decision) && !"REJECTED".equals(decision)) {
+            throw new Conflict("Decision must be VERIFIED or REJECTED.", "INVALID_VERIFICATION_DECISION");
+        }
+        ProtectionObservation observation = observations.findByIdForUpdate(observationId)
+                .orElseThrow(() -> new NotFound("Protection observation", observationId));
+        if (!"PENDING_REVIEW".equals(observation.getVerificationState())) {
+            throw new Conflict("Only PENDING_REVIEW observations can be decided.",
+                    "INVALID_VERIFICATION_TRANSITION");
+        }
+        ProtectionObservationResponse before = views(List.of(observation)).getFirst();
+        observation.decide(decision, actor, Instant.now());
+        observations.flush();
+        ProtectionObservationResponse after = views(List.of(observation)).getFirst();
+        audit.write(actor, "PROTECTION_OBSERVATION", observationId,
+                "PROTECTION_OBSERVATION_DECIDED", before, after);
+        return after;
+    }
+
+    private ProtectionObservation find(long id) {
+        return observations.findById(id).orElseThrow(() -> new NotFound("Protection observation", id));
+    }
+
+    private List<ProtectionObservationResponse> views(List<ProtectionObservation> rows) {
+        if (rows.isEmpty()) return List.of();
+        List<Long> ids = rows.stream().map(ProtectionObservation::getProtectionObservationId).toList();
+        List<ProtectionObservation> successors = observations.findBySupersedesObservationIdIn(ids);
+        Map<Long, Long> successorIds = successors.stream().collect(Collectors.toMap(
+                ProtectionObservation::getSupersedesObservationId,
+                ProtectionObservation::getProtectionObservationId));
+        Collection<Long> userIds = new ArrayList<>();
+        rows.forEach(row -> {
+            userIds.add(row.getRecordedByUserId());
+            if (row.getVerifiedByUserId() != null) userIds.add(row.getVerifiedByUserId());
+        });
+        Map<Long, String> names = users.findAllById(userIds).stream()
+                .collect(Collectors.toMap(AppUser::getUserId, AppUser::getDisplayName));
+        return rows.stream().map(row -> {
+            Long successorId = successorIds.get(row.getProtectionObservationId());
+            return ProtectionApiMapper.observation(row, names.get(row.getRecordedByUserId()),
+                    row.getVerifiedByUserId() == null ? null : names.get(row.getVerifiedByUserId()),
+                    successorId != null, successorId);
+        }).toList();
+    }
+
+    private String clean(String value) { return value == null || value.isBlank() ? null : value.trim(); }
+}

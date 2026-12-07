@@ -29,6 +29,7 @@ class GroupBV2MigrationIntegrationTest {
         registry.add("spring.datasource.url", MYSQL::getJdbcUrl);
         registry.add("spring.datasource.username", MYSQL::getUsername);
         registry.add("spring.datasource.password", MYSQL::getPassword);
+        registry.add("spring.flyway.target", () -> "2");
     }
 
     @Autowired JdbcTemplate jdbc;

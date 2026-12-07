@@ -37,6 +37,7 @@ public class SecurityConfiguration {
                         .requestMatchers("/api/auth/login").permitAll()
                         .requestMatchers("/api/admin/**").hasAuthority("ADMINISTER")
                         .requestMatchers("/api/verify/status-observations/*/submit").authenticated()
+                        .requestMatchers("/api/verify/protection-observations/*/submit").authenticated()
                         .requestMatchers("/api/verify/**").hasAuthority("VERIFY")
                         .anyRequest().authenticated())
                 .csrf(c -> c.csrfTokenRepository(csrf)
