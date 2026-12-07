@@ -1,9 +1,12 @@
 package com.ipguard.product.api;
 
 import com.ipguard.product.service.ProductApiExceptions.Duplicate;
+import com.ipguard.product.service.ProductApiExceptions.Conflict;
+import com.ipguard.product.service.ProductApiExceptions.BadRequest;
 import com.ipguard.product.service.ProductApiExceptions.Forbidden;
 import com.ipguard.product.service.ProductApiExceptions.NotFound;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -26,7 +29,17 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler(Duplicate.class)
     ResponseEntity<ProblemDetail> duplicate(Duplicate exception) {
-        return problem(HttpStatus.CONFLICT, exception.getMessage(), "DUPLICATE_RESOURCE");
+        return problem(HttpStatus.CONFLICT, exception.getMessage(), exception.getCode());
+    }
+
+    @ExceptionHandler(Conflict.class)
+    ResponseEntity<ProblemDetail> conflict(Conflict exception) {
+        return problem(HttpStatus.CONFLICT, exception.getMessage(), exception.getCode());
+    }
+
+    @ExceptionHandler(BadRequest.class)
+    ResponseEntity<ProblemDetail> badRequest(BadRequest exception) {
+        return problem(HttpStatus.BAD_REQUEST, exception.getMessage(), exception.getCode());
     }
 
     @ExceptionHandler(Forbidden.class)
@@ -36,7 +49,19 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler(DataIntegrityViolationException.class)
     ResponseEntity<ProblemDetail> integrityConflict(DataIntegrityViolationException exception) {
+        String rootMessage = exception.getMostSpecificCause().getMessage();
+        if (rootMessage != null && rootMessage.toLowerCase(java.util.Locale.ROOT).contains("uq_patent_status_observation_supersedes")) {
+            return problem(HttpStatus.CONFLICT, "This observation has already been superseded.", "OBSERVATION_ALREADY_SUPERSEDED");
+        }
+        if (rootMessage != null && rootMessage.toLowerCase(java.util.Locale.ROOT).contains("uq_patent_record_identity")) {
+            return problem(HttpStatus.CONFLICT, "A patent with this jurisdiction, normalized identifier, and record kind already exists.", "DUPLICATE_PATENT");
+        }
         return problem(HttpStatus.CONFLICT, "A resource conflicts with an existing database constraint.", "DATA_CONFLICT");
+    }
+
+    @ExceptionHandler(DataAccessException.class)
+    ResponseEntity<ProblemDetail> persistenceFailure(DataAccessException exception) {
+        return problem(HttpStatus.INTERNAL_SERVER_ERROR, "The operation could not be completed.", "PERSISTENCE_FAILURE");
     }
 
     @Override

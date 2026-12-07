@@ -8,7 +8,22 @@ public final class ProductApiExceptions {
     }
 
     public static class Duplicate extends RuntimeException {
-        public Duplicate(String message) { super(message); }
+        private final String code;
+        public Duplicate(String message) { this(message, "DUPLICATE_RESOURCE"); }
+        public Duplicate(String message, String code) { super(message); this.code = code; }
+        public String getCode() { return code; }
+    }
+
+    public static class Conflict extends RuntimeException {
+        private final String code;
+        public Conflict(String message, String code) { super(message); this.code = code; }
+        public String getCode() { return code; }
+    }
+
+    public static class BadRequest extends RuntimeException {
+        private final String code;
+        public BadRequest(String message, String code) { super(message); this.code = code; }
+        public String getCode() { return code; }
     }
 
     public static class Forbidden extends RuntimeException {

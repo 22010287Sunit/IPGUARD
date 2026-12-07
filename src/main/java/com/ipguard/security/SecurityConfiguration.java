@@ -36,6 +36,7 @@ public class SecurityConfiguration {
         http.authorizeHttpRequests(a -> a.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers("/api/auth/login").permitAll()
                         .requestMatchers("/api/admin/**").hasAuthority("ADMINISTER")
+                        .requestMatchers("/api/verify/status-observations/*/submit").authenticated()
                         .requestMatchers("/api/verify/**").hasAuthority("VERIFY")
                         .anyRequest().authenticated())
                 .csrf(c -> c.csrfTokenRepository(csrf)
