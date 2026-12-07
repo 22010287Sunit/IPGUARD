@@ -56,6 +56,10 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         if (rootMessage != null && rootMessage.toLowerCase(java.util.Locale.ROOT).contains("uq_patent_record_identity")) {
             return problem(HttpStatus.CONFLICT, "A patent with this jurisdiction, normalized identifier, and record kind already exists.", "DUPLICATE_PATENT");
         }
+        if (rootMessage != null && rootMessage.toLowerCase(java.util.Locale.ROOT).contains("uq_product_patent_association")) {
+            return problem(HttpStatus.CONFLICT,
+                    "An association already exists for this product, patent, and association type.", "DUPLICATE_ASSOCIATION");
+        }
         return problem(HttpStatus.CONFLICT, "A resource conflicts with an existing database constraint.", "DATA_CONFLICT");
     }
 
