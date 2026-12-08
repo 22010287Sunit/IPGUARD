@@ -64,11 +64,12 @@ public class PatentRecordService {
     @Transactional(readOnly = true)
     public PageResponse<PatentRecordResponse> list(int page, int size, String jurisdictionCode, String recordKind,
                                                     String search, boolean includeArchived, Authentication authentication) {
-        authorizer.requireGlobal(authentication, "READ");
+        var scope = authorizer.readScope(authentication);
         String jurisdictionFilter = clean(jurisdictionCode);
         String kindFilter = clean(recordKind);
-        Page<PatentRecord> result = patents.search(jurisdictionFilter, kindFilter, clean(search), includeArchived,
-                PageRequest.of(page, size, Sort.by(Sort.Order.asc("identifierDisplay"), Sort.Order.asc("patentId"))));
+        Page<PatentRecord> result = patents.searchAuthorized(jurisdictionFilter, kindFilter, clean(search), includeArchived,
+                scope.global(), scope.userId(),
+                PageRequest.of(page, size));
         Map<Long, String> codes = jurisdictions.findAllById(result.getContent().stream()
                         .map(PatentRecord::getJurisdictionId).distinct().toList())
                 .stream().collect(Collectors.toMap(Jurisdiction::getJurisdictionId, Jurisdiction::getCode));

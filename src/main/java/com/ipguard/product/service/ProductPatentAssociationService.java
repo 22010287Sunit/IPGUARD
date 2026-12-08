@@ -67,6 +67,8 @@ public class ProductPatentAssociationService {
     public AssociationResponse create(long productId, CreateRequest request, Authentication authentication) {
         long actor = authorizer.requireResource(authentication, "CREATE_EDIT",
                 GlobalPermissionAuthorizer.ResourceType.PRODUCT, productId);
+        authorizer.requireResource(authentication, "CREATE_EDIT",
+                GlobalPermissionAuthorizer.ResourceType.PATENT, request.getPatentId());
         Product product = products.findById(productId).orElseThrow(() -> new NotFound("Product", productId));
         PatentRecord patent = patents.findById(request.getPatentId())
                 .orElseThrow(() -> new NotFound("Patent record", request.getPatentId()));

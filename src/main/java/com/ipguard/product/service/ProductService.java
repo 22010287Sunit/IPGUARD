@@ -44,9 +44,9 @@ public class ProductService {
     @Transactional(readOnly = true)
     public PageResponse<ProductResponse> list(int page, int size, String search, boolean includeArchived,
                                                Authentication authentication) {
-        authorizer.requireGlobal(authentication, "READ");
-        Page<Product> result = products.search(clean(search), includeArchived,
-                PageRequest.of(page, size, Sort.by("name").ascending().and(Sort.by("productId").ascending())));
+        var scope = authorizer.readScope(authentication);
+        Page<Product> result = products.searchAuthorized(clean(search), includeArchived, scope.global(), scope.userId(),
+                PageRequest.of(page, size));
         return new PageResponse<>(result.map(ProductApiMapper::response).getContent(), result.getNumber(),
                 result.getSize(), result.getTotalElements(), result.getTotalPages());
     }

@@ -34,3 +34,12 @@ Git metadata and commit history are not available in this checkout, so no reposi
 ## Security & Configuration
 
 Never commit credentials, tokens, private legal documents, or customer data. Keep local configuration out of version control and use approved secret management. Treat external counsel access and exports as sensitive, installation-scoped operations.
+
+### 8. Task Scope Control
+
+- Implement only the functionality requested in the current task.
+- Do not introduce speculative features or perform unrelated refactoring.
+- Do not expand MVP scope without explicit approval.
+- Do not replace existing implementations merely because an alternative appears cleaner.
+- If a requested change requires modifications outside its apparent scope, explain why before proceeding.
+- Identify blockers, unresolved assumptions, and potentially destructive changes before taking action.

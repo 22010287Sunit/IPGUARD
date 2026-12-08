@@ -9,6 +9,7 @@ import static com.ipguard.product.service.ProductApiExceptions.Forbidden;
 /** Resolves permissions from active database assignments for every protected operation. */
 @Component
 public class GlobalPermissionAuthorizer {
+    public record ReadScope(long userId, boolean global) { }
     public enum ResourceType { PORTFOLIO, PRODUCT, PATENT, PROTECTION_RECORD }
 
     private final JdbcTemplate jdbc;
@@ -27,6 +28,21 @@ public class GlobalPermissionAuthorizer {
             throw new Forbidden();
         }
         return userId;
+    }
+
+    /** Returns the caller identity and GLOBAL status for database-filtered list queries. */
+    public ReadScope readScope(Authentication authentication) {
+        Long userId = activeUserId(authentication);
+        if (userId == null) {
+            denied(authentication, null, "READ", "GLOBAL_OR_PORTFOLIO", null, null);
+            throw new Forbidden();
+        }
+        boolean global = hasGrant(userId, "READ", "a.scope_type='GLOBAL'", new Object[0]);
+        if (!global && !hasGrant(userId, "READ", "a.scope_type='PORTFOLIO'", new Object[0])) {
+            denied(authentication, userId, "READ", "GLOBAL_OR_PORTFOLIO", null, null);
+            throw new Forbidden();
+        }
+        return new ReadScope(userId, global);
     }
 
     /** A GLOBAL grant or a grant for this exact portfolio authorizes the operation. */

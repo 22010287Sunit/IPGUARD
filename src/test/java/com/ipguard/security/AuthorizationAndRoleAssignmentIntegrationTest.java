@@ -99,6 +99,116 @@ class AuthorizationAndRoleAssignmentIntegrationTest {
     }
 
     @Test
+    void portfolioUsersAreScopedOnDetailsMutationsAndPagedSearches() throws Exception {
+        long adminId = userId(ADMIN_EMAIL);
+        long portfolioA = portfolio("scope-a");
+        long portfolioB = portfolio("scope-b");
+        long member = user("scope-member", null, null, null, null);
+        assignment(member, "IP_ANALYST", portfolioA, "PORTFOLIO", null, adminId);
+        long productA = product("scope-a", portfolioA, adminId);
+        long productB = product("scope-b", portfolioB, adminId);
+        long patentA = patent("scope-a", portfolioA, adminId);
+        long patentB = patent("scope-b", portfolioB, adminId);
+        MockHttpSession session = login(email(member), "password");
+
+        mvc.perform(get("/api/portfolios/{id}", portfolioB).session(session)).andExpect(status().isForbidden());
+        mvc.perform(get("/api/products/{id}", productB).session(session)).andExpect(status().isForbidden());
+        mvc.perform(put("/api/products/{id}", productB).session(session).with(csrf()).contentType("application/json")
+                .content(productJson("blocked-" + UUID.randomUUID(), "Blocked"))).andExpect(status().isForbidden());
+        mvc.perform(post("/api/products/{id}/archive", productB).session(session).with(csrf()))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/patents/{id}", patentB).session(session)).andExpect(status().isForbidden());
+        mvc.perform(get("/api/portfolios?page=0&size=50").session(session))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].id").value(portfolioA));
+        mvc.perform(get("/api/products?page=0&size=50").session(session))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].id").value(productA));
+        mvc.perform(get("/api/patents?page=0&size=50").session(session))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].id").value(patentA));
+    }
+
+    @Test
+    void orphanProductsAndPatentsAreVisibleOnlyToGlobalUsers() throws Exception {
+        long adminId = userId(ADMIN_EMAIL);
+        long portfolio = portfolio("orphan-scope");
+        long member = user("orphan-member", null, null, null, null);
+        assignment(member, "IP_ANALYST", portfolio, "PORTFOLIO", null, adminId);
+        long orphanProduct = product("orphan-product", null, adminId);
+        long orphanPatent = patent("orphan-patent", null, adminId);
+        MockHttpSession session = login(email(member), "password");
+
+        mvc.perform(get("/api/products/{id}", orphanProduct).session(session)).andExpect(status().isForbidden());
+        mvc.perform(get("/api/patents/{id}", orphanPatent).session(session)).andExpect(status().isForbidden());
+        mvc.perform(get("/api/products?page=0&size=50").session(session))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.content[?(@.id == " + orphanProduct + ")]").doesNotExist());
+        mvc.perform(get("/api/patents?page=0&size=50").session(session))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.content[?(@.id == " + orphanPatent + ")]").doesNotExist());
+        mvc.perform(get("/api/products/{id}", orphanProduct).session(adminSession())).andExpect(status().isOk());
+        mvc.perform(get("/api/patents/{id}", orphanPatent).session(adminSession())).andExpect(status().isOk());
+    }
+
+    @Test
+    void portfolioUsersCannotCreateGlobalResourcesAndSearchDoesNotRevealOtherPortfolios() throws Exception {
+        long adminId = userId(ADMIN_EMAIL);
+        long portfolioA = portfolio("search-a");
+        long portfolioB = portfolio("search-b");
+        long member = user("search-member", null, null, null, null);
+        assignment(member, "IP_ANALYST", portfolioA, "PORTFOLIO", null, adminId);
+        product("visible-search", portfolioA, adminId);
+        product("secret-search", portfolioB, adminId);
+        patent("visible-search", portfolioA, adminId);
+        patent("secret-search", portfolioB, adminId);
+        MockHttpSession session = login(email(member), "password");
+
+        mvc.perform(post("/api/products").session(session).with(csrf()).contentType("application/json")
+                .content(productJson("scoped-create-" + UUID.randomUUID(), "Scoped create")))
+                .andExpect(status().isForbidden());
+        String patentRequest = "{\"jurisdictionCode\":\"US\",\"recordKind\":\"GRANT\",\"identifierDisplay\":\"US-" + UUID.randomUUID() + "\"}";
+        mvc.perform(post("/api/patents").session(session).with(csrf()).contentType("application/json")
+                .content(patentRequest)).andExpect(status().isForbidden());
+
+        mvc.perform(get("/api/products?search=secret-search").session(session))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0));
+        mvc.perform(get("/api/patents?search=secret-search").session(session))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0));
+        mvc.perform(get("/api/products?search=visible-search").session(session))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1));
+        mvc.perform(get("/api/patents?search=visible-search").session(session))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1));
+    }
+
+    @Test
+    void portfolioPaginationCountsAndNestedProductsContainOnlyAuthorizedRows() throws Exception {
+        long adminId = userId(ADMIN_EMAIL);
+        long portfolioA = portfolio("pages-a");
+        long portfolioB = portfolio("pages-b");
+        long member = user("pages-member", null, null, null, null);
+        assignment(member, "IP_ANALYST", portfolioA, "PORTFOLIO", null, adminId);
+        long[] productsA = {product("page-a1", portfolioA, adminId), product("page-a2", portfolioA, adminId), product("page-a3", portfolioA, adminId)};
+        long productB = product("page-b", portfolioB, adminId);
+        long[] patentsA = {patent("page-a1", portfolioA, adminId), patent("page-a2", portfolioA, adminId), patent("page-a3", portfolioA, adminId)};
+        patent("page-b", portfolioB, adminId);
+        MockHttpSession session = login(email(member), "password");
+
+        mvc.perform(get("/api/products?page=0&size=2").session(session)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(3)).andExpect(jsonPath("$.totalPages").value(2))
+                .andExpect(jsonPath("$.content.length()").value(2));
+        mvc.perform(get("/api/products?page=1&size=2").session(session)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(3)).andExpect(jsonPath("$.content.length()").value(1));
+        mvc.perform(get("/api/patents?page=0&size=2").session(session)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(3)).andExpect(jsonPath("$.totalPages").value(2));
+        mvc.perform(get("/api/patents?page=1&size=2").session(session)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(3)).andExpect(jsonPath("$.content.length()").value(1));
+        mvc.perform(get("/api/portfolios/{id}", portfolioA).session(session)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.products.length()").value(3))
+                .andExpect(jsonPath("$.products[?(@.id == " + productB + ")]").doesNotExist());
+        assertThat(productsA).hasSize(3);
+        assertThat(patentsA).hasSize(3);
+    }
+
+    @Test
     void expiredAssignmentsDoNotAuthorizeAndDenialsAreAudited() throws Exception {
         long adminId = userId(ADMIN_EMAIL);
         long portfolio = portfolio("expired");

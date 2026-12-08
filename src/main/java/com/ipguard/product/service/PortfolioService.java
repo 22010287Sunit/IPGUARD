@@ -58,9 +58,9 @@ public class PortfolioService {
     @Transactional(readOnly = true)
     public PageResponse<PortfolioResponse> list(int page, int size, String search, boolean includeArchived,
                                                  Authentication authentication) {
-        authorizer.requireGlobal(authentication, "READ");
-        Page<Portfolio> result = portfolios.search(clean(search), includeArchived,
-                PageRequest.of(page, size, Sort.by("name").ascending().and(Sort.by("portfolioId").ascending())));
+        var scope = authorizer.readScope(authentication);
+        Page<Portfolio> result = portfolios.searchAuthorized(clean(search), includeArchived, scope.global(), scope.userId(),
+                PageRequest.of(page, size));
         List<PortfolioResponse> content = withProducts(result.getContent());
         return new PageResponse<>(content, result.getNumber(), result.getSize(),
                 result.getTotalElements(), result.getTotalPages());
@@ -87,6 +87,7 @@ public class PortfolioService {
     @Transactional
     public PortfolioResponse assignProduct(long portfolioId, long productId, Authentication authentication) {
         long actor = authorizer.requirePortfolio(authentication, "CREATE_EDIT", portfolioId);
+        authorizer.requireResource(authentication, "CREATE_EDIT", GlobalPermissionAuthorizer.ResourceType.PRODUCT, productId);
         Portfolio portfolio = find(portfolioId);
         if (!"ACTIVE".equals(portfolio.getStatus())) throw new Duplicate("Archived portfolios cannot accept products.");
         var product = products.findById(productId).orElseThrow(() -> new NotFound("Product", productId));
