@@ -21,6 +21,7 @@
 | Which product fields are required? | `product_code` and `name`; all other product attributes optional. | Keeps entry achievable before customer-specific validation. | PRD §5.1; ER §3 |
 | How is audit history protected? | Append-only audit event in the same transaction; application does not update/delete it. Stronger tamper evidence later. | Operational audit baseline; avoid claiming immutable infrastructure. | PRD §11; ER §3 |
 | What exact disclaimer appears? | “Planning information only — not legal advice or launch clearance. Patent expiry, regulatory exclusivity, and product associations do not establish a right to launch. Obtain qualified legal review.” Show on protection timeline, milestone/expiry displays, product-patent association views, and exports. | Prevents milestone/association display from being mistaken for clearance. | PRD §§5.3,8; ER §1 |
+| How are patent-family memberships reviewed and retained? | A patent may belong to multiple families. Memberships start `PENDING_REVIEW` and may transition only to `CONFIRMED` or `REJECTED`; decisions require the existing `VERIFY` permission and are audited with the actor. No family delete or archival endpoint is provided. V2 lacks a review-state CHECK and permits direct deletion of an empty family, so these database-level invariants are not protected from direct SQL; no migration was added. | Implements the approved Group B decisions within V1–V3. | Group B implementation; V2 `patent_family` and `patent_family_member` |
 
 ## Tagged question backlog
 
@@ -76,7 +77,7 @@ Question text is retained from the discovery backlog; each has exactly one statu
 2. **[DECIDED]** Which product attributes are mandatory, controlled vocabularies, or customer-specific extensions? — Only product_code/name required; no controlled vocabulary in v1.
 3. **[ASSUMED]** How should product-patent association rationale and review be captured? Is there an existing internal process or terminology? — Optional rationale, source, and review state; association explicitly not coverage.
 4. **[DECIDED]** What family definition and relationship types must be supported beyond priority, PCT, national phase, continuation, and divisional? — Only these five relationship types and internal family groupings in v1.
-5. **[ASSUMED]** Can an application belong to multiple families or have multiple priority claims? What evidence and review rules apply? — Permit multiple family memberships/relationships; record evidence and review state, with no legal inference.
+5. **[DECIDED]** Can an application belong to multiple families or have multiple priority claims? What evidence and review rules apply? — Permit multiple family memberships; review each membership through `PENDING_REVIEW -> CONFIRMED|REJECTED` using the existing `VERIFY` permission and attributable audit events. Family delete/archive behavior remains outside this decision; see the implementation limitation in the decision log.
 6. **[DECIDED]** Which patent identifiers should be unique, and how should corrections, reissues, transfers, ownership changes, and duplicate records be handled? — Uniqueness key and review-only duplicate behavior specified in ER §1/§3.
 
 ### Security, operations, and platform

@@ -1,0 +1,369 @@
+package com.ipguard.security;
+
+import com.ipguard.product.service.AuditEventWriter;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockHttpSession;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.testcontainers.containers.MySQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.nullable;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.reset;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+@Testcontainers
+@SpringBootTest
+@AutoConfigureMockMvc
+class AuthorizationAndRoleAssignmentIntegrationTest {
+    private static final String ADMIN_EMAIL = "authz-admin@example.invalid";
+    private static final String ADMIN_PASSWORD = "authz-admin-password";
+
+    @Container
+    static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.4")
+            .withDatabaseName("ipguard_authz_test").withUsername("authz_test").withPassword("authz_test");
+
+    @DynamicPropertySource
+    static void database(DynamicPropertyRegistry properties) {
+        properties.add("spring.datasource.url", MYSQL::getJdbcUrl);
+        properties.add("spring.datasource.username", MYSQL::getUsername);
+        properties.add("spring.datasource.password", MYSQL::getPassword);
+        properties.add("BOOTSTRAP_ADMIN_EMAIL", () -> ADMIN_EMAIL);
+        properties.add("BOOTSTRAP_ADMIN_DISPLAY_NAME", () -> "Authorization Test Admin");
+        properties.add("BOOTSTRAP_ADMIN_PASSWORD", () -> ADMIN_PASSWORD);
+    }
+
+    @Autowired MockMvc mvc;
+    @Autowired JdbcTemplate jdbc;
+    @Autowired PasswordEncoder encoder;
+    @MockitoSpyBean AuditEventWriter auditWriter;
+
+    @Test
+    void globalAdministratorCanReadInstallationWideResources() throws Exception {
+        long adminId = userId(ADMIN_EMAIL);
+        long portfolio = portfolio("global-access");
+        long product = product("global-access", null, adminId);
+        long patent = patent("global-access", null, adminId);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM portfolio_product WHERE product_id=?", Integer.class, product)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM portfolio_patent WHERE patent_id=?", Integer.class, patent)).isZero();
+
+        MockHttpSession session = adminSession();
+        mvc.perform(get("/api/products/{id}", product).session(session))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(product));
+        mvc.perform(get("/api/patents/{id}", patent).session(session))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(patent));
+        mvc.perform(get("/api/portfolios/{id}", portfolio).session(session))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(portfolio));
+    }
+
+    @Test
+    void portfolioGrantsUseUnionSemanticsAndDenyResourcesOutsideEveryGrantedPortfolio() throws Exception {
+        long adminId = userId(ADMIN_EMAIL);
+        long firstPortfolio = portfolio("union-first");
+        long secondPortfolio = portfolio("union-second");
+        long outsidePortfolio = portfolio("union-outside");
+        long member = user("portfolio-member", null, null, null, null);
+        assignment(member, "IP_ANALYST", firstPortfolio, "PORTFOLIO", null, adminId);
+        assignment(member, "IP_ANALYST", secondPortfolio, "PORTFOLIO", null, adminId);
+        long firstProduct = product("union-first", firstPortfolio, adminId);
+        long secondProduct = product("union-second", secondPortfolio, adminId);
+        long outsideProduct = product("union-outside", outsidePortfolio, adminId);
+
+        MockHttpSession session = login(email(member), "password");
+        mvc.perform(get("/api/products/{id}", firstProduct).session(session))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/products/{id}", secondProduct).session(session))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/products/{id}", outsideProduct).session(session))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void expiredAssignmentsDoNotAuthorizeAndDenialsAreAudited() throws Exception {
+        long adminId = userId(ADMIN_EMAIL);
+        long portfolio = portfolio("expired");
+        long user = user("expired-member", null, null, null, null);
+        long assignmentId = assignment(user, "IP_ANALYST", portfolio, "PORTFOLIO", null, adminId);
+        jdbc.update("UPDATE user_role_assignment SET expires_at=DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 1 HOUR) " +
+                "WHERE assignment_id=?", assignmentId);
+        long product = product("expired", portfolio, adminId);
+
+        mvc.perform(get("/api/products/{id}", product).session(login(email(user), "password")))
+                .andExpect(status().isForbidden());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM audit_event WHERE action='AUTHORIZATION_DENIED' " +
+                "AND actor_user_id=?", Integer.class, user)).isGreaterThanOrEqualTo(1);
+    }
+
+    @Test
+    void grantsAndRevocationsTakeEffectInAnExistingSession() throws Exception {
+        long adminId = userId(ADMIN_EMAIL);
+        long portfolio = portfolio("same-session-revoke");
+        long member = user("same-session-member", null, null, null, null);
+        long assignment = assignment(member, "IP_ANALYST", portfolio, "PORTFOLIO", null, adminId);
+        long product = product("same-session-revoke", portfolio, adminId);
+        MockHttpSession memberSession = login(email(member), "password");
+        mvc.perform(get("/api/products/{id}", product).session(memberSession)).andExpect(status().isOk());
+
+        mvc.perform(delete("/api/admin/role-assignments/{id}", assignment).session(adminSession()).with(csrf()))
+                .andExpect(status().isNoContent());
+        mvc.perform(get("/api/products/{id}", product).session(memberSession)).andExpect(status().isForbidden());
+
+        long readOnly = user("same-session-grant", "EXEC_VIEWER", "GLOBAL", null, null);
+        MockHttpSession readOnlySession = login(email(readOnly), "password");
+        mvc.perform(post("/api/products").session(readOnlySession).with(csrf()).contentType("application/json")
+                        .content(productJson("same-session-grant", "Fresh Permission")))
+                .andExpect(status().isForbidden());
+        assignment(readOnly, "IP_ANALYST", null, "GLOBAL", null, adminId);
+        mvc.perform(post("/api/products").session(readOnlySession).with(csrf()).contentType("application/json")
+                        .content(productJson("same-session-grant", "Fresh Permission")))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
+    void roleAssignmentEndpointDerivesPortfolioScopeAndAuditsTheAssignmentAndRevocation() throws Exception {
+        long adminId = userId(ADMIN_EMAIL);
+        long target = user("assignment-target", null, null, null, null);
+        long portfolio = portfolio("assignment-api");
+        Instant expiresAt = Instant.now().plusSeconds(3600).truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+        String body = "{\"roleKey\":\"IP_ANALYST\",\"portfolioId\":" + portfolio +
+                ",\"expiresAt\":\"" + expiresAt + "\",\"scopeType\":\"GLOBAL\"}";
+        MvcResult created = mvc.perform(post("/api/admin/users/{userId}/role-assignments", target)
+                        .session(adminSession()).with(csrf()).contentType("application/json").content(body))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.scopeType").value("PORTFOLIO"))
+                .andExpect(jsonPath("$.portfolioId").value(portfolio)).andReturn();
+        long assignmentId = readLong(created, "$.assignmentId");
+        assertThat(jdbc.queryForObject("SELECT scope_type FROM user_role_assignment WHERE assignment_id=?", String.class,
+                assignmentId)).isEqualTo("PORTFOLIO");
+        assertThat(jdbc.queryForObject("SELECT expires_at>UTC_TIMESTAMP(6) FROM user_role_assignment WHERE assignment_id=?",
+                Boolean.class, assignmentId)).isTrue();
+        assertAssignmentAudit("ROLE_ASSIGNMENT_CREATED", assignmentId, adminId, "after_json", target,
+                "IP_ANALYST", portfolio, expiresAt);
+
+        mvc.perform(delete("/api/admin/role-assignments/{id}", assignmentId).session(adminSession()).with(csrf()))
+                .andExpect(status().isNoContent());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_role_assignment WHERE assignment_id=?", Integer.class,
+                assignmentId)).isZero();
+        assertAssignmentAudit("ROLE_ASSIGNMENT_REVOKED", assignmentId, adminId, "before_json", target,
+                "IP_ANALYST", portfolio, expiresAt);
+        assertThat(jdbc.queryForObject("SELECT after_json IS NULL FROM audit_event WHERE action='ROLE_ASSIGNMENT_REVOKED' " +
+                "AND entity_id=? ORDER BY audit_event_id DESC LIMIT 1", Boolean.class, assignmentId)).isTrue();
+    }
+
+    @Test
+    void unauthorizedUsersCannotCreateOrRevokeAssignments() throws Exception {
+        long adminId = userId(ADMIN_EMAIL);
+        long portfolio = portfolio("unauthorized-assignment");
+        long actor = user("unauthorized-actor", "IP_ANALYST", "PORTFOLIO", portfolio, null);
+        long target = user("unauthorized-target", null, null, null, null);
+        long assignment = assignment(target, "EXEC_VIEWER", portfolio, "PORTFOLIO", null, adminId);
+        MockHttpSession session = login(email(actor), "password");
+        mvc.perform(post("/api/admin/users/{userId}/role-assignments", target).session(session).with(csrf())
+                        .contentType("application/json").content("{\"roleKey\":\"EXEC_VIEWER\",\"portfolioId\":" + portfolio + "}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(delete("/api/admin/role-assignments/{id}", assignment).session(session).with(csrf()))
+                .andExpect(status().isForbidden());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM audit_event WHERE actor_user_id=? " +
+                "AND action='AUTHORIZATION_DENIED'", Integer.class, actor)).isGreaterThanOrEqualTo(2);
+    }
+
+    @Test
+    void administratorsCannotGrantPrivilegedOrEscalatingRoles() throws Exception {
+        long portfolio = portfolio("prohibited-roles");
+        long target = user("prohibited-target", null, null, null, null);
+        for (String role : new String[]{"IP_MANAGER", "LEGAL_REVIEWER", "ADMIN"}) {
+            mvc.perform(post("/api/admin/users/{userId}/role-assignments", target).session(adminSession()).with(csrf())
+                            .contentType("application/json").content("{\"roleKey\":\"" + role + "\",\"portfolioId\":" + portfolio + "}"))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("ROLE_NOT_ASSIGNABLE"));
+        }
+    }
+
+    @Test
+    void auditFailureRollsBackAssignmentCreationAndRevocation() throws Exception {
+        long adminId = userId(ADMIN_EMAIL);
+        long portfolio = portfolio("audit-rollback");
+        long target = user("audit-rollback-target", null, null, null, null);
+        MockHttpSession admin = adminSession();
+
+        failAuditFor("ROLE_ASSIGNMENT_CREATED");
+        mvc.perform(post("/api/admin/users/{userId}/role-assignments", target).session(admin).with(csrf())
+                        .contentType("application/json").content("{\"roleKey\":\"IP_ANALYST\",\"portfolioId\":" + portfolio + "}"))
+                .andExpect(status().isInternalServerError());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_role_assignment WHERE user_id=? AND role_id=" +
+                "(SELECT role_id FROM role WHERE role_key='IP_ANALYST')", Integer.class, target)).isZero();
+
+        reset(auditWriter);
+        long assignment = assignment(target, "EXEC_VIEWER", portfolio, "PORTFOLIO", null, adminId);
+        failAuditFor("ROLE_ASSIGNMENT_REVOKED");
+        mvc.perform(delete("/api/admin/role-assignments/{id}", assignment).session(admin).with(csrf()))
+                .andExpect(status().isInternalServerError());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_role_assignment WHERE assignment_id=?", Integer.class,
+                assignment)).isEqualTo(1);
+    }
+
+    @Test
+    void familyMembershipCanBelongToMultipleFamiliesAndReviewsOnlyPendingMemberships() throws Exception {
+        long adminId = userId(ADMIN_EMAIL);
+        long portfolio = portfolio("family-review");
+        long submitter = user("family-submitter", null, null, null, null);
+        long reviewer = user("family-reviewer", null, null, null, null);
+        assignment(submitter, "IP_ANALYST", portfolio, "PORTFOLIO", null, adminId);
+        assignment(reviewer, "IP_MANAGER", portfolio, "PORTFOLIO", null, adminId);
+        long patent = patent("family-review", portfolio, adminId);
+
+        MvcResult firstFamily = mvc.perform(post("/api/patent-families").session(adminSession()).with(csrf())
+                        .contentType("application/json").content("{\"name\":\"Family A " + UUID.randomUUID() + "\"}"))
+                .andExpect(status().isCreated()).andReturn();
+        long familyId = readLong(firstFamily, "$.familyId");
+        MvcResult member = mvc.perform(post("/api/patent-families/{familyId}/members", familyId)
+                        .session(login(email(submitter), "password")).with(csrf()).contentType("application/json")
+                        .content("{\"patentId\":" + patent + ",\"membershipBasis\":\"SAME_PRIORITY\"}"))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.reviewState").value("PENDING_REVIEW")).andReturn();
+
+        mvc.perform(post("/api/patent-families/{familyId}/members/{patentId}/decision", familyId, patent)
+                        .session(login(email(reviewer), "password")).with(csrf()).contentType("application/json")
+                        .content("{\"decision\":\"CONFIRMED\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.reviewState").value("CONFIRMED"))
+                .andExpect(jsonPath("$.reviewedByUserId").value(reviewer));
+        mvc.perform(post("/api/patent-families/{familyId}/members/{patentId}/decision", familyId, patent)
+                        .session(login(email(reviewer), "password")).with(csrf()).contentType("application/json")
+                        .content("{\"decision\":\"REJECTED\"}"))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("INVALID_REVIEW_TRANSITION"));
+
+        String auditAfter = jdbc.queryForObject("SELECT after_json FROM audit_event WHERE action='PATENT_FAMILY_MEMBER_REVIEWED' " +
+                "AND entity_id=? ORDER BY audit_event_id DESC LIMIT 1", String.class, familyId);
+        String compactAudit = auditAfter.replaceAll("\\s+", "");
+        assertThat(compactAudit).contains("\"reviewState\":\"CONFIRMED\"", "\"reviewedByUserId\":" + reviewer);
+        assertThat(jdbc.queryForObject("SELECT actor_user_id FROM audit_event WHERE action='PATENT_FAMILY_MEMBER_REVIEWED' " +
+                "AND entity_id=? ORDER BY audit_event_id DESC LIMIT 1", Long.class, familyId)).isEqualTo(reviewer);
+        assertThat(jdbc.queryForObject("SELECT review_state FROM patent_family_member WHERE family_id=? AND patent_id=?",
+                String.class, familyId, patent)).isEqualTo("CONFIRMED");
+
+        MvcResult secondFamily = mvc.perform(post("/api/patent-families").session(adminSession()).with(csrf())
+                        .contentType("application/json").content("{\"name\":\"Family B " + UUID.randomUUID() + "\"}"))
+                .andExpect(status().isCreated()).andReturn();
+        long secondId = readLong(secondFamily, "$.familyId");
+        mvc.perform(post("/api/patent-families/{familyId}/members", secondId)
+                        .session(login(email(submitter), "password")).with(csrf()).contentType("application/json")
+                        .content("{\"patentId\":" + patent + ",\"membershipBasis\":\"SAME_PRIORITY\"}"))
+                .andExpect(status().isCreated());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM patent_family_member WHERE patent_id=?", Integer.class, patent))
+                .isEqualTo(2);
+    }
+
+    private void assertAssignmentAudit(String action, long assignmentId, long actorId, String jsonColumn,
+                                       long targetId, String role, long portfolioId, Instant expiresAt) {
+        var row = jdbc.query("SELECT actor_user_id," + jsonColumn + " FROM audit_event WHERE action=? AND entity_id=? " +
+                        "ORDER BY audit_event_id DESC LIMIT 1",
+                rs -> rs.next() ? new Object[]{rs.getLong(1), rs.getString(2)} : null, action, assignmentId);
+        assertThat(row).isNotNull();
+        assertThat(row[0]).isEqualTo(actorId);
+        String compactJson = row[1].toString().replaceAll("\\s+", "");
+        assertThat(compactJson).contains("\"targetUserId\":" + targetId, "\"roleKey\":\"" + role + "\"",
+                "\"scopeType\":\"PORTFOLIO\"", "\"portfolioId\":" + portfolioId,
+                "\"actorUserId\":" + actorId, "\"expiresAt\":\"" + expiresAt + "\"");
+    }
+
+    private void failAuditFor(String action) {
+        doAnswer(invocation -> {
+            if (action.equals(invocation.getArgument(3))) {
+                throw new DataAccessResourceFailureException("forced audit failure");
+            }
+            return invocation.callRealMethod();
+        }).when(auditWriter).write(anyLong(), anyString(), anyLong(), anyString(),
+                nullable(Object.class), nullable(Object.class));
+    }
+
+    private long portfolio(String suffix) {
+        String name = "Portfolio " + suffix + " " + UUID.randomUUID();
+        jdbc.update("INSERT INTO portfolio(name,status,created_by_user_id) VALUES (?,'ACTIVE',?)",
+                name, userId(ADMIN_EMAIL));
+        return jdbc.queryForObject("SELECT portfolio_id FROM portfolio WHERE name=?", Long.class, name);
+    }
+
+    private long product(String suffix, Long portfolioId, long createdBy) {
+        String code = "P-" + suffix + "-" + UUID.randomUUID();
+        jdbc.update("INSERT INTO product(product_code,name,status,created_by_user_id) VALUES (?,?,'ACTIVE',?)",
+                code, "Product " + suffix, createdBy);
+        long productId = jdbc.queryForObject("SELECT product_id FROM product WHERE product_code=?", Long.class, code);
+        if (portfolioId != null) jdbc.update("INSERT INTO portfolio_product(portfolio_id,product_id,added_by_user_id) VALUES (?,?,?)",
+                portfolioId, productId, createdBy);
+        return productId;
+    }
+
+    private long patent(String suffix, Long portfolioId, long createdBy) {
+        long jurisdictionId = jdbc.queryForObject("SELECT jurisdiction_id FROM jurisdiction WHERE code='US'", Long.class);
+        String identifier = "FAMILY-" + suffix + "-" + UUID.randomUUID();
+        jdbc.update("INSERT INTO patent_record(jurisdiction_id,record_kind,normalized_identifier,identifier_display,title,created_by_user_id) " +
+                        "VALUES (?,'GRANT',?,?,?,?)", jurisdictionId, identifier, identifier, "Patent " + suffix, createdBy);
+        long patentId = jdbc.queryForObject("SELECT patent_id FROM patent_record WHERE jurisdiction_id=? AND normalized_identifier=? AND record_kind='GRANT'",
+                Long.class, jurisdictionId, identifier);
+        if (portfolioId != null) jdbc.update("INSERT INTO portfolio_patent(portfolio_id,patent_id,added_by_user_id) VALUES (?,?,?)",
+                portfolioId, patentId, createdBy);
+        return patentId;
+    }
+
+    private long user(String suffix, String roleKey, String scope, Long portfolioId, Instant expiresAt) {
+        String email = suffix + "-" + UUID.randomUUID() + "@example.invalid";
+        jdbc.update("INSERT INTO app_user(email,password_hash,display_name,account_status) VALUES (?,?,?,'ACTIVE')",
+                email, encoder.encode("password"), suffix);
+        long id = jdbc.queryForObject("SELECT user_id FROM app_user WHERE email=?", Long.class, email);
+        if (roleKey != null) assignment(id, roleKey, portfolioId, scope, expiresAt, userId(ADMIN_EMAIL));
+        return id;
+    }
+
+    private long assignment(long userId, String roleKey, Long portfolioId, String scope,
+                            Instant expiresAt, long grantedBy) {
+        long roleId = jdbc.queryForObject("SELECT role_id FROM role WHERE role_key=?", Long.class, roleKey);
+        jdbc.update("INSERT INTO user_role_assignment(user_id,role_id,portfolio_id,scope_type,expires_at,granted_by_user_id) " +
+                        "VALUES (?,?,?,?,?,?)", userId, roleId, portfolioId, scope,
+                expiresAt == null ? null : Timestamp.from(expiresAt), grantedBy);
+        return jdbc.queryForObject("SELECT assignment_id FROM user_role_assignment WHERE user_id=? AND role_id=? " +
+                "AND scope_type=? AND portfolio_id <=> ? ORDER BY assignment_id DESC LIMIT 1", Long.class,
+                userId, roleId, scope, portfolioId);
+    }
+
+    private MockHttpSession adminSession() throws Exception { return login(ADMIN_EMAIL, ADMIN_PASSWORD); }
+
+    private MockHttpSession login(String email, String password) throws Exception {
+        MvcResult result = mvc.perform(post("/api/auth/login").with(csrf()).contentType("application/json")
+                        .content("{\"email\":\"" + email + "\",\"password\":\"" + password + "\"}"))
+                .andExpect(status().isOk()).andReturn();
+        return (MockHttpSession) result.getRequest().getSession(false);
+    }
+
+    private String email(long id) {
+        return jdbc.queryForObject("SELECT email FROM app_user WHERE user_id=?", String.class, id);
+    }
+
+    private long userId(String email) {
+        return jdbc.queryForObject("SELECT user_id FROM app_user WHERE email=?", Long.class, email);
+    }
+
+    private long readLong(MvcResult result, String jsonPath) throws Exception {
+        return Long.parseLong(com.jayway.jsonpath.JsonPath.read(result.getResponse().getContentAsString(), jsonPath).toString());
+    }
+
+    private String productJson(String code, String name) {
+        return "{\"productCode\":\"" + code + "\",\"name\":\"" + name + "\"}";
+    }
+}

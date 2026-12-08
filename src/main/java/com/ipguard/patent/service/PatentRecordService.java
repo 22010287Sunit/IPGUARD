@@ -79,14 +79,14 @@ public class PatentRecordService {
 
     @Transactional(readOnly = true)
     public PatentRecordResponse get(long id, Authentication authentication) {
-        authorizer.requireGlobal(authentication, "READ");
+        authorizer.requireResource(authentication, "READ", GlobalPermissionAuthorizer.ResourceType.PATENT, id);
         return map(find(id));
     }
 
     @Transactional
     public PatentRecordResponse updateDescription(long id, UpdatePatentDescriptionRequest request,
                                                   Authentication authentication) {
-        long actor = authorizer.requireGlobal(authentication, "CREATE_EDIT");
+        long actor = authorizer.requireResource(authentication, "CREATE_EDIT", GlobalPermissionAuthorizer.ResourceType.PATENT, id);
         PatentRecord patent = find(id);
         PatentRecordResponse before = map(patent);
         patent.updateDescription(clean(request.title()), clean(request.applicant()), clean(request.owner()),
@@ -99,7 +99,7 @@ public class PatentRecordService {
 
     @Transactional
     public PatentRecordResponse archive(long id, Authentication authentication) {
-        long actor = authorizer.requireGlobal(authentication, "CREATE_EDIT");
+        long actor = authorizer.requireResource(authentication, "CREATE_EDIT", GlobalPermissionAuthorizer.ResourceType.PATENT, id);
         PatentRecord patent = find(id);
         PatentRecordResponse before = map(patent);
         patent.archive();

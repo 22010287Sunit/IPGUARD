@@ -106,14 +106,14 @@ public class ProtectionRecordService {
 
     @Transactional(readOnly = true)
     public ProtectionRecordResponse get(long id, Authentication authentication) {
-        authorizer.requireGlobal(authentication, "READ");
+        authorizer.requireResource(authentication, "READ", GlobalPermissionAuthorizer.ResourceType.PROTECTION_RECORD, id);
         return response(findRecord(id));
     }
 
     @Transactional
     public ProtectionRecordResponse update(long id, ProtectionRecordRequest request,
                                            Authentication authentication) {
-        long actor = authorizer.requireGlobal(authentication, "CREATE_EDIT");
+        long actor = authorizer.requireResource(authentication, "CREATE_EDIT", GlobalPermissionAuthorizer.ResourceType.PROTECTION_RECORD, id);
         ProtectionRecord record = findRecord(id);
         ProtectionRecordResponse before = response(record);
         Jurisdiction jurisdiction = jurisdiction(request.jurisdictionCode());
@@ -129,7 +129,7 @@ public class ProtectionRecordService {
 
     @Transactional
     public ProtectionRecordResponse archive(long id, Authentication authentication) {
-        long actor = authorizer.requireGlobal(authentication, "CREATE_EDIT");
+        long actor = authorizer.requireResource(authentication, "CREATE_EDIT", GlobalPermissionAuthorizer.ResourceType.PROTECTION_RECORD, id);
         ProtectionRecord record = findRecord(id);
         ProtectionRecordResponse before = response(record);
         record.archive();
@@ -142,7 +142,7 @@ public class ProtectionRecordService {
     @Transactional
     public ProtectionProductResponse addProduct(long recordId, long productId,
             ProtectionProductRequest request, Authentication authentication) {
-        long actor = authorizer.requireGlobal(authentication, "CREATE_EDIT");
+        long actor = authorizer.requireResource(authentication, "CREATE_EDIT", GlobalPermissionAuthorizer.ResourceType.PRODUCT, productId);
         ProtectionRecord record = findRecord(recordId);
         if (record.isArchived()) throw new Conflict("Products cannot be associated with an archived protection record.", "ARCHIVED_RECORD");
         Product product = products.findById(productId).orElseThrow(() -> new NotFound("Product", productId));
@@ -182,7 +182,7 @@ public class ProtectionRecordService {
     @Transactional
     public ProtectionProductResponse updateProduct(long recordId, long productId,
             ProtectionProductRequest request, Authentication authentication) {
-        long actor = authorizer.requireGlobal(authentication, "CREATE_EDIT");
+        long actor = authorizer.requireResource(authentication, "CREATE_EDIT", GlobalPermissionAuthorizer.ResourceType.PRODUCT, productId);
         ProtectionProduct association = associations.findById(new ProtectionProductId(recordId, productId))
                 .orElseThrow(() -> new NotFound("Protection product association", recordId + "/" + productId));
         ProtectionProductResponse before = ProtectionApiMapper.product(association);
@@ -196,7 +196,7 @@ public class ProtectionRecordService {
 
     @Transactional
     public void removeProduct(long recordId, long productId, Authentication authentication) {
-        long actor = authorizer.requireGlobal(authentication, "CREATE_EDIT");
+        long actor = authorizer.requireResource(authentication, "CREATE_EDIT", GlobalPermissionAuthorizer.ResourceType.PRODUCT, productId);
         ProtectionProduct association = associations.findById(new ProtectionProductId(recordId, productId))
                 .orElseThrow(() -> new NotFound("Protection product association", recordId + "/" + productId));
         ProtectionProductResponse before = ProtectionApiMapper.product(association);
@@ -207,7 +207,7 @@ public class ProtectionRecordService {
 
     @Transactional(readOnly = true)
     public ProtectionProductResponse getProduct(long recordId, long productId, Authentication authentication) {
-        authorizer.requireGlobal(authentication, "READ");
+        authorizer.requireResource(authentication, "READ", GlobalPermissionAuthorizer.ResourceType.PRODUCT, productId);
         return associations.findById(new ProtectionProductId(recordId, productId))
                 .map(ProtectionApiMapper::product)
                 .orElseThrow(() -> new NotFound("Protection product association", recordId + "/" + productId));

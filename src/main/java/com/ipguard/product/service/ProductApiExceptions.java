@@ -27,6 +27,6 @@ public final class ProductApiExceptions {
     }
 
     public static class Forbidden extends RuntimeException {
-        public Forbidden() { super("The authenticated user does not have the required global permission."); }
+        public Forbidden() { super("The authenticated user does not have the required permission for this resource."); }
     }
 }

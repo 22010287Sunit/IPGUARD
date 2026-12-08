@@ -53,13 +53,13 @@ public class ProductService {
 
     @Transactional(readOnly = true)
     public ProductResponse get(long id, Authentication authentication) {
-        authorizer.requireGlobal(authentication, "READ");
+        authorizer.requireResource(authentication, "READ", GlobalPermissionAuthorizer.ResourceType.PRODUCT, id);
         return ProductApiMapper.response(products.findById(id).orElseThrow(() -> new NotFound("Product", id)));
     }
 
     @Transactional
     public ProductResponse update(long id, ProductRequest request, Authentication authentication) {
-        long actor = authorizer.requireGlobal(authentication, "CREATE_EDIT");
+        long actor = authorizer.requireResource(authentication, "CREATE_EDIT", GlobalPermissionAuthorizer.ResourceType.PRODUCT, id);
         Product product = products.findById(id).orElseThrow(() -> new NotFound("Product", id));
         ProductResponse before = ProductApiMapper.response(product);
         String code = request.productCode().trim();
@@ -74,7 +74,7 @@ public class ProductService {
 
     @Transactional
     public ProductResponse archive(long id, Authentication authentication) {
-        long actor = authorizer.requireGlobal(authentication, "CREATE_EDIT");
+        long actor = authorizer.requireResource(authentication, "CREATE_EDIT", GlobalPermissionAuthorizer.ResourceType.PRODUCT, id);
         Product product = products.findById(id).orElseThrow(() -> new NotFound("Product", id));
         ProductResponse before = ProductApiMapper.response(product);
         product.archive();

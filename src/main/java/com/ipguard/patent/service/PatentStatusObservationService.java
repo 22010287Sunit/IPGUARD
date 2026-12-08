@@ -63,7 +63,7 @@ public class PatentStatusObservationService {
     @Transactional
     public StatusObservationView create(long patentId, CreateStatusObservationRequest request,
                                         Authentication authentication) {
-        long actor = authorizer.requireGlobal(authentication, "CREATE_EDIT");
+        long actor = authorizer.requireResource(authentication, "CREATE_EDIT", GlobalPermissionAuthorizer.ResourceType.PATENT, patentId);
         requirePatent(patentId);
         if (request.observedAt().isAfter(Instant.now())) {
             throw new BadRequest("observedAt cannot be in the future.", "INVALID_OBSERVED_AT");
@@ -105,7 +105,7 @@ public class PatentStatusObservationService {
     @Transactional(readOnly = true)
     public PageResponse<StatusObservationView> history(long patentId, int page, int size,
                                                        Authentication authentication) {
-        authorizer.requireGlobal(authentication, "READ");
+        authorizer.requireResource(authentication, "READ", GlobalPermissionAuthorizer.ResourceType.PATENT, patentId);
         requirePatent(patentId);
         Page<PatentStatusObservation> result = observations.findByPatentId(patentId,
                 PageRequest.of(page, size, Sort.by(Sort.Order.desc("recordedAt"), Sort.Order.desc("statusObservationId"))));
@@ -115,7 +115,7 @@ public class PatentStatusObservationService {
 
     @Transactional(readOnly = true)
     public CurrentStatusResponse currentStatus(long patentId, String requestedMinState, Authentication authentication) {
-        authorizer.requireGlobal(authentication, "READ");
+        authorizer.requireResource(authentication, "READ", GlobalPermissionAuthorizer.ResourceType.PATENT, patentId);
         requirePatent(patentId);
         MinState minState;
         try {
@@ -148,8 +148,9 @@ public class PatentStatusObservationService {
 
     @Transactional
     public StatusObservationView submit(long observationId, Authentication authentication) {
-        long actor = authorizer.requireGlobal(authentication, "CREATE_EDIT");
         PatentStatusObservation observation = find(observationId);
+        long actor = authorizer.requireResource(authentication, "CREATE_EDIT",
+                GlobalPermissionAuthorizer.ResourceType.PATENT, observation.getPatentId());
         if (!"UNVERIFIED".equals(observation.getVerificationState())) {
             throw new Conflict("Only UNVERIFIED observations can be submitted for review.", "INVALID_VERIFICATION_TRANSITION");
         }
@@ -164,8 +165,9 @@ public class PatentStatusObservationService {
 
     @Transactional
     public StatusObservationView decide(long observationId, String decision, Authentication authentication) {
-        long actor = authorizer.requireGlobal(authentication, "VERIFY");
         PatentStatusObservation observation = find(observationId);
+        long actor = authorizer.requireResource(authentication, "VERIFY",
+                GlobalPermissionAuthorizer.ResourceType.PATENT, observation.getPatentId());
         if (!"PENDING_REVIEW".equals(observation.getVerificationState())) {
             throw new Conflict("Only PENDING_REVIEW observations can be decided.", "INVALID_VERIFICATION_TRANSITION");
         }

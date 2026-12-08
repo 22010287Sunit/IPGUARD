@@ -68,13 +68,13 @@ public class PortfolioService {
 
     @Transactional(readOnly = true)
     public PortfolioResponse get(long id, Authentication authentication) {
-        authorizer.requireGlobal(authentication, "READ");
+        authorizer.requireResource(authentication, "READ", GlobalPermissionAuthorizer.ResourceType.PORTFOLIO, id);
         return withProducts(List.of(find(id))).getFirst();
     }
 
     @Transactional
     public PortfolioResponse archive(long id, Authentication authentication) {
-        long actor = authorizer.requireGlobal(authentication, "CREATE_EDIT");
+        long actor = authorizer.requireResource(authentication, "CREATE_EDIT", GlobalPermissionAuthorizer.ResourceType.PORTFOLIO, id);
         Portfolio portfolio = find(id);
         PortfolioResponse before = withProducts(List.of(portfolio)).getFirst();
         portfolio.archive();
@@ -86,7 +86,7 @@ public class PortfolioService {
 
     @Transactional
     public PortfolioResponse assignProduct(long portfolioId, long productId, Authentication authentication) {
-        long actor = authorizer.requireGlobal(authentication, "CREATE_EDIT");
+        long actor = authorizer.requirePortfolio(authentication, "CREATE_EDIT", portfolioId);
         Portfolio portfolio = find(portfolioId);
         if (!"ACTIVE".equals(portfolio.getStatus())) throw new Duplicate("Archived portfolios cannot accept products.");
         var product = products.findById(productId).orElseThrow(() -> new NotFound("Product", productId));
@@ -102,7 +102,7 @@ public class PortfolioService {
 
     @Transactional
     public void removeProduct(long portfolioId, long productId, Authentication authentication) {
-        long actor = authorizer.requireGlobal(authentication, "CREATE_EDIT");
+        long actor = authorizer.requirePortfolio(authentication, "CREATE_EDIT", portfolioId);
         find(portfolioId);
         if (memberships.existsByPortfolioIdAndProductId(portfolioId, productId)) {
             memberships.deleteByPortfolioIdAndProductId(portfolioId, productId);

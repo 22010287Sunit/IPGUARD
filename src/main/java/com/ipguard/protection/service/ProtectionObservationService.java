@@ -52,7 +52,8 @@ public class ProtectionObservationService {
     @Transactional
     public ProtectionObservationResponse create(long recordId, CreateProtectionObservationRequest request,
                                                  Authentication authentication) {
-        long actor = authorizer.requireGlobal(authentication, "CREATE_EDIT");
+        long actor = authorizer.requireResource(authentication, "CREATE_EDIT",
+                GlobalPermissionAuthorizer.ResourceType.PROTECTION_RECORD, recordId);
         if (!records.existsById(recordId)) throw new NotFound("Protection record", recordId);
         if (request.sourceReferenceId() != null && !sources.existsById(request.sourceReferenceId())) {
             throw new NotFound("Source reference", request.sourceReferenceId());
@@ -83,7 +84,7 @@ public class ProtectionObservationService {
     @Transactional(readOnly = true)
     public PageResponse<ProtectionObservationResponse> history(long recordId, int page, int size,
             Authentication authentication) {
-        authorizer.requireGlobal(authentication, "READ");
+        authorizer.requireResource(authentication, "READ", GlobalPermissionAuthorizer.ResourceType.PROTECTION_RECORD, recordId);
         if (!records.existsById(recordId)) throw new NotFound("Protection record", recordId);
         Page<ProtectionObservation> result = observations.findByProtectionRecordId(recordId,
                 PageRequest.of(page, size, Sort.by(Sort.Order.desc("recordedAt"),
@@ -94,14 +95,17 @@ public class ProtectionObservationService {
 
     @Transactional(readOnly = true)
     public ProtectionObservationResponse get(long observationId, Authentication authentication) {
-        authorizer.requireGlobal(authentication, "READ");
-        return views(List.of(find(observationId))).getFirst();
+        ProtectionObservation observation = find(observationId);
+        authorizer.requireResource(authentication, "READ", GlobalPermissionAuthorizer.ResourceType.PROTECTION_RECORD,
+                observation.getProtectionRecordId());
+        return views(List.of(observation)).getFirst();
     }
 
     @Transactional
     public ProtectionObservationResponse submit(long observationId, Authentication authentication) {
-        long actor = authorizer.requireGlobal(authentication, "CREATE_EDIT");
         ProtectionObservation observation = find(observationId);
+        long actor = authorizer.requireResource(authentication, "CREATE_EDIT",
+                GlobalPermissionAuthorizer.ResourceType.PROTECTION_RECORD, observation.getProtectionRecordId());
         if (!"UNVERIFIED".equals(observation.getVerificationState())) {
             throw new Conflict("Only UNVERIFIED observations can be submitted for review.",
                     "INVALID_VERIFICATION_TRANSITION");
@@ -118,12 +122,13 @@ public class ProtectionObservationService {
     @Transactional
     public ProtectionObservationResponse decide(long observationId, String decision,
             Authentication authentication) {
-        long actor = authorizer.requireGlobal(authentication, "VERIFY");
+        ProtectionObservation observation = observations.findByIdForUpdate(observationId)
+                .orElseThrow(() -> new NotFound("Protection observation", observationId));
+        long actor = authorizer.requireResource(authentication, "VERIFY",
+                GlobalPermissionAuthorizer.ResourceType.PROTECTION_RECORD, observation.getProtectionRecordId());
         if (!"VERIFIED".equals(decision) && !"REJECTED".equals(decision)) {
             throw new Conflict("Decision must be VERIFIED or REJECTED.", "INVALID_VERIFICATION_DECISION");
         }
-        ProtectionObservation observation = observations.findByIdForUpdate(observationId)
-                .orElseThrow(() -> new NotFound("Protection observation", observationId));
         if (!"PENDING_REVIEW".equals(observation.getVerificationState())) {
             throw new Conflict("Only PENDING_REVIEW observations can be decided.",
                     "INVALID_VERIFICATION_TRANSITION");
