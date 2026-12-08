@@ -88,7 +88,7 @@ public class ProtectionRecordService {
     public PageResponse<ProtectionRecordResponse> list(int page, int size, String jurisdictionCode,
             String protectionTypeCode, Long productId, String status, LocalDate dateFrom, LocalDate dateTo,
             boolean includeArchived, Authentication authentication) {
-        authorizer.requireGlobal(authentication, "READ");
+        var scope = authorizer.readScope(authentication);
         if (dateFrom != null && dateTo != null && dateFrom.isAfter(dateTo)) {
             throw new BadRequest("dateFrom must be on or before dateTo.", "INVALID_DATE_RANGE");
         }
@@ -96,9 +96,8 @@ public class ProtectionRecordService {
         String typeFilter = cleanUpper(protectionTypeCode);
         String statusFilter = clean(status);
         if (productId != null && !products.existsById(productId)) throw new NotFound("Product", productId);
-        Page<ProtectionRecord> result = records.search(jurisdictionFilter, typeFilter, productId, statusFilter,
-                dateFrom, dateTo, includeArchived, PageRequest.of(page, size,
-                        Sort.by(Sort.Order.asc("protectionRecordId"))));
+        Page<ProtectionRecord> result = records.searchAuthorized(jurisdictionFilter, typeFilter, productId, statusFilter,
+                dateFrom, dateTo, includeArchived, scope.global(), scope.userId(), PageRequest.of(page, size));
         List<ProtectionRecordResponse> content = recordResponses(result.getContent());
         return new PageResponse<>(content, result.getNumber(), result.getSize(),
                 result.getTotalElements(), result.getTotalPages());
@@ -142,7 +141,8 @@ public class ProtectionRecordService {
     @Transactional
     public ProtectionProductResponse addProduct(long recordId, long productId,
             ProtectionProductRequest request, Authentication authentication) {
-        long actor = authorizer.requireResource(authentication, "CREATE_EDIT", GlobalPermissionAuthorizer.ResourceType.PRODUCT, productId);
+        long actor = authorizer.requireResource(authentication, "CREATE_EDIT", GlobalPermissionAuthorizer.ResourceType.PROTECTION_RECORD, recordId);
+        authorizer.requireResource(authentication, "CREATE_EDIT", GlobalPermissionAuthorizer.ResourceType.PRODUCT, productId);
         ProtectionRecord record = findRecord(recordId);
         if (record.isArchived()) throw new Conflict("Products cannot be associated with an archived protection record.", "ARCHIVED_RECORD");
         Product product = products.findById(productId).orElseThrow(() -> new NotFound("Product", productId));
@@ -160,7 +160,7 @@ public class ProtectionRecordService {
     @Transactional(readOnly = true)
     public PageResponse<ProtectionProductResponse> listProducts(long recordId, int page, int size,
             Authentication authentication) {
-        authorizer.requireGlobal(authentication, "READ");
+        authorizer.requireResource(authentication, "READ", GlobalPermissionAuthorizer.ResourceType.PROTECTION_RECORD, recordId);
         findRecord(recordId);
         Page<ProtectionProduct> result = associations.findByIdProtectionRecordId(recordId,
                 PageRequest.of(page, size, Sort.by(Sort.Order.desc("createdAt"),
@@ -171,7 +171,7 @@ public class ProtectionRecordService {
     @Transactional(readOnly = true)
     public PageResponse<ProtectionProductResponse> listForProduct(long productId, int page, int size,
             Authentication authentication) {
-        authorizer.requireGlobal(authentication, "READ");
+        authorizer.requireResource(authentication, "READ", GlobalPermissionAuthorizer.ResourceType.PRODUCT, productId);
         if (!products.existsById(productId)) throw new NotFound("Product", productId);
         Page<ProtectionProduct> result = associations.findByIdProductId(productId,
                 PageRequest.of(page, size, Sort.by(Sort.Order.desc("createdAt"),
@@ -183,6 +183,7 @@ public class ProtectionRecordService {
     public ProtectionProductResponse updateProduct(long recordId, long productId,
             ProtectionProductRequest request, Authentication authentication) {
         long actor = authorizer.requireResource(authentication, "CREATE_EDIT", GlobalPermissionAuthorizer.ResourceType.PRODUCT, productId);
+        authorizer.requireResource(authentication, "CREATE_EDIT", GlobalPermissionAuthorizer.ResourceType.PROTECTION_RECORD, recordId);
         ProtectionProduct association = associations.findById(new ProtectionProductId(recordId, productId))
                 .orElseThrow(() -> new NotFound("Protection product association", recordId + "/" + productId));
         ProtectionProductResponse before = ProtectionApiMapper.product(association);
@@ -197,6 +198,7 @@ public class ProtectionRecordService {
     @Transactional
     public void removeProduct(long recordId, long productId, Authentication authentication) {
         long actor = authorizer.requireResource(authentication, "CREATE_EDIT", GlobalPermissionAuthorizer.ResourceType.PRODUCT, productId);
+        authorizer.requireResource(authentication, "CREATE_EDIT", GlobalPermissionAuthorizer.ResourceType.PROTECTION_RECORD, recordId);
         ProtectionProduct association = associations.findById(new ProtectionProductId(recordId, productId))
                 .orElseThrow(() -> new NotFound("Protection product association", recordId + "/" + productId));
         ProtectionProductResponse before = ProtectionApiMapper.product(association);
@@ -208,6 +210,7 @@ public class ProtectionRecordService {
     @Transactional(readOnly = true)
     public ProtectionProductResponse getProduct(long recordId, long productId, Authentication authentication) {
         authorizer.requireResource(authentication, "READ", GlobalPermissionAuthorizer.ResourceType.PRODUCT, productId);
+        authorizer.requireResource(authentication, "READ", GlobalPermissionAuthorizer.ResourceType.PROTECTION_RECORD, recordId);
         return associations.findById(new ProtectionProductId(recordId, productId))
                 .map(ProtectionApiMapper::product)
                 .orElseThrow(() -> new NotFound("Protection product association", recordId + "/" + productId));

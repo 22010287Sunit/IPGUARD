@@ -98,6 +98,7 @@ public class ProductPatentAssociationService {
     public AssociationPageResponse listForProduct(long productId, int page, int size,
             boolean includeArchived, Authentication authentication) {
         authorizer.requireGlobal(authentication, "READ");
+        authorizer.requireResource(authentication, "READ", GlobalPermissionAuthorizer.ResourceType.PRODUCT, productId);
         if (!products.existsById(productId)) throw new NotFound("Product", productId);
         Page<ProductPatentAssociation> result = associations.findForProduct(productId, includeArchived,
                 pageRequest(page, size));
@@ -108,6 +109,7 @@ public class ProductPatentAssociationService {
     public AssociationPageResponse listForPatent(long patentId, int page, int size,
             boolean includeArchived, Authentication authentication) {
         authorizer.requireGlobal(authentication, "READ");
+        authorizer.requireResource(authentication, "READ", GlobalPermissionAuthorizer.ResourceType.PATENT, patentId);
         if (!patents.existsById(patentId)) throw new NotFound("Patent record", patentId);
         Page<ProductPatentAssociation> result = associations.findForPatent(patentId, includeArchived,
                 pageRequest(page, size));
@@ -119,6 +121,8 @@ public class ProductPatentAssociationService {
         ProductPatentAssociation association = find(id);
         authorizer.requireResource(authentication, "READ", GlobalPermissionAuthorizer.ResourceType.PRODUCT,
                 association.getProductId());
+        authorizer.requireResource(authentication, "READ", GlobalPermissionAuthorizer.ResourceType.PATENT,
+                association.getPatentId());
         Product product = products.findById(association.getProductId())
                 .orElseThrow(() -> new NotFound("Product", association.getProductId()));
         PatentRecord patent = patents.findById(association.getPatentId())
@@ -134,6 +138,8 @@ public class ProductPatentAssociationService {
         ProductPatentAssociation association = find(id);
         long actor = authorizer.requireResource(authentication, "CREATE_EDIT",
                 GlobalPermissionAuthorizer.ResourceType.PRODUCT, association.getProductId());
+        authorizer.requireResource(authentication, "CREATE_EDIT", GlobalPermissionAuthorizer.ResourceType.PATENT,
+                association.getPatentId());
         if (!request.isRationaleProvided() && !request.isSourceReferenceProvided()) {
             throw new BadRequest("Supply rationale, sourceReferenceId, or both.", "INVALID_REQUEST");
         }
@@ -157,6 +163,8 @@ public class ProductPatentAssociationService {
         ProductPatentAssociation association = find(id);
         long actor = authorizer.requireResource(authentication, "VERIFY",
                 GlobalPermissionAuthorizer.ResourceType.PRODUCT, association.getProductId());
+        authorizer.requireResource(authentication, "VERIFY", GlobalPermissionAuthorizer.ResourceType.PATENT,
+                association.getPatentId());
         ProductPatentReviewState current = knownState(association.getReviewState());
         if (current != ProductPatentReviewState.PENDING_REVIEW) {
             throw new Conflict("Only PENDING_REVIEW associations can receive a review decision.", "INVALID_REVIEW_TRANSITION");

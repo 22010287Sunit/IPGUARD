@@ -381,6 +381,81 @@ class ProtectionTimelineIntegrationTest {
         }
     }
 
+    @Test
+    void portfolioScopedProtectionListsAndObservationRoutesRequireParentAccess() throws Exception {
+        UserSession admin = userWithRole("IP_MANAGER");
+        long productA = createProduct(admin);
+        long productB = createProduct(admin);
+        long portfolioA = createPortfolioFor(productA, admin.id());
+        long portfolioB = createPortfolioFor(productB, admin.id());
+        long recordA = createProtectionRecord(admin, "scope-A-" + UUID.randomUUID(), "Scoped A");
+        long recordB = createProtectionRecord(admin, "scope-B-" + UUID.randomUUID(), "Scoped B");
+        createAssociation(admin, recordA, productA, null, "SAME_PRODUCT", "CONFIRMED");
+        createAssociation(admin, recordB, productB, null, "SAME_PRODUCT", "CONFIRMED");
+        long observationA = createObservation(admin, recordA, "ACTIVE", null, null, null, null, null);
+        long observationB = createObservation(admin, recordB, "ACTIVE", null, null, null, null, null);
+        UserSession scoped = userWithPortfolioRole("IP_ANALYST", portfolioA, admin.id());
+
+        mvc.perform(get("/api/protection-records?page=0&size=50&productId={productId}", productA).session(scoped.session()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].id").value(recordA));
+        mvc.perform(get("/api/protection-records?page=0&size=50&productId={productId}", productB).session(scoped.session()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0));
+        mvc.perform(get("/api/protection-records?page=0&size=50&productId={productId}", productB).session(admin.session()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].id").value(recordB));
+        mvc.perform(get("/api/protection-records/{id}", recordA).session(scoped.session()))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/protection-records/{id}/observations", recordA).session(scoped.session()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].id").value(observationA));
+        mvc.perform(get("/api/protection-records/{id}", recordB).session(scoped.session()))
+                .andExpect(status().isForbidden());
+
+        mvc.perform(get("/api/protection-records/{id}/observations", recordB).session(scoped.session()))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/verify/protection-observations/{id}", observationB).session(admin.session()))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/verify/protection-observations/{id}", observationB).session(scoped.session()))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/api/verify/protection-observations/{id}/submit", observationB)
+                .session(scoped.session()).with(csrf())).andExpect(status().isForbidden());
+        mvc.perform(post("/api/verify/protection-observations/{id}/decision", observationB)
+                .session(scoped.session()).with(csrf()).contentType("application/json")
+                .content("{\"decision\":\"VERIFIED\"}")).andExpect(status().isForbidden());
+        mvc.perform(post("/api/protection-records/{id}/observations", recordB).session(scoped.session()).with(csrf())
+                .contentType("application/json").content(observationJson("CORRECTED", null, null, null,
+                        observationB, "Correction"))).andExpect(status().isForbidden());
+        assertThat(jdbc.queryForObject("SELECT verification_state FROM protection_observation WHERE protection_observation_id=?",
+                String.class, observationB)).isEqualTo("UNVERIFIED");
+    }
+
+    private long createPortfolioFor(long productId, long actorId) {
+        String name = "Portfolio " + UUID.randomUUID();
+        jdbc.update("INSERT INTO portfolio(name,status,created_by_user_id) VALUES (?,'ACTIVE',?)", name, actorId);
+        long portfolioId = jdbc.queryForObject("SELECT portfolio_id FROM portfolio WHERE name=?", Long.class, name);
+        jdbc.update("INSERT INTO portfolio_product(portfolio_id,product_id,added_by_user_id) VALUES (?,?,?)",
+                portfolioId, productId, actorId);
+        return portfolioId;
+    }
+
+    private UserSession userWithPortfolioRole(String roleKey, long portfolioId, long grantedBy) throws Exception {
+        String suffix = UUID.randomUUID().toString();
+        String email = "protection-scoped-" + suffix + "@example.invalid";
+        String password = "password-" + suffix;
+        String displayName = "Scoped Protection User " + suffix;
+        jdbc.update("INSERT INTO app_user(email,password_hash,display_name,account_status) VALUES (?,?,?,'ACTIVE')",
+                email, passwordEncoder.encode(password), displayName);
+        long userId = jdbc.queryForObject("SELECT user_id FROM app_user WHERE email=?", Long.class, email);
+        long roleId = jdbc.queryForObject("SELECT role_id FROM role WHERE role_key=?", Long.class, roleKey);
+        jdbc.update("INSERT INTO user_role_assignment(user_id,role_id,portfolio_id,scope_type,granted_by_user_id) " +
+                "VALUES (?,?,?,'PORTFOLIO',?)", userId, roleId, portfolioId, grantedBy);
+        MvcResult login = mvc.perform(post("/api/auth/login").with(csrf()).contentType("application/json")
+                        .content("{\"email\":\"" + email + "\",\"password\":\"" + password + "\"}"))
+                .andExpect(status().isOk()).andReturn();
+        return new UserSession(userId, displayName, (MockHttpSession) login.getRequest().getSession(false));
+    }
+
     private void assertColumns(String table, String... expectedColumns) {
         assertThat(jdbc.queryForList("SELECT column_name FROM information_schema.columns " +
                 "WHERE table_schema=DATABASE() AND table_name=? ORDER BY ordinal_position", String.class, table))

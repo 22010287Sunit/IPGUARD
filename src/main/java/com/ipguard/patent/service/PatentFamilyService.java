@@ -57,6 +57,7 @@ public class PatentFamilyService {
         long actor = authorizer.requireResource(authentication, "CREATE_EDIT", ResourceType.PATENT,
                 request.patentId());
         requireExists("patent_family", "patent_family_id", familyId, "Patent family");
+        requireFamilyPatentScope(familyId, request.patentId(), authentication, "CREATE_EDIT");
         requireExists("patent_record", "patent_id", request.patentId(), "Patent record");
         if (request.sourceReferenceId() != null) {
             requireExists("source_reference", "source_reference_id", request.sourceReferenceId(), "Source reference");
@@ -73,6 +74,7 @@ public class PatentFamilyService {
     public FamilyMembershipResponse decide(long familyId, long patentId, String decision,
                                             Authentication authentication) {
         long actor = authorizer.requireResource(authentication, "VERIFY", ResourceType.PATENT, patentId);
+        requireFamilyPatentScope(familyId, patentId, authentication, "VERIFY");
         FamilyMembershipResponse before = membershipForUpdate(familyId, patentId);
         if (!"PENDING_REVIEW".equals(before.reviewState())) {
             throw new Conflict("Only PENDING_REVIEW family memberships can receive a review decision.",
@@ -118,6 +120,12 @@ public class PatentFamilyService {
     private void requireExists(String table, String key, long id, String label) {
         Integer count = jdbc.queryForObject("SELECT COUNT(*) FROM " + table + " WHERE " + key + "=?", Integer.class, id);
         if (count == null || count == 0) throw new NotFound(label, id);
+    }
+
+    private void requireFamilyPatentScope(long familyId, long patentId, Authentication authentication, String permission) {
+        requireExists("patent_family", "patent_family_id", familyId, "Patent family");
+        requireExists("patent_record", "patent_id", patentId, "Patent record");
+        authorizer.requireResource(authentication, permission, ResourceType.PATENT, patentId);
     }
 
     private String clean(String value) { return value == null || value.isBlank() ? null : value.trim(); }
