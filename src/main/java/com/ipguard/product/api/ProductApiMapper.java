@@ -17,8 +17,9 @@ public final class ProductApiMapper {
         return new ProductSummary(product.getProductId(), product.getProductCode(), product.getName(), product.getStatus());
     }
 
-    public static PortfolioResponse response(Portfolio portfolio, java.util.List<ProductSummary> products) {
+    public static PortfolioResponse response(Portfolio portfolio, java.util.List<ProductSummary> products,
+                                             java.util.List<PatentSummary> patents) {
         return new PortfolioResponse(portfolio.getPortfolioId(), portfolio.getName(), portfolio.getDescription(),
-                portfolio.getStatus(), products, portfolio.getCreatedAt(), portfolio.getUpdatedAt());
+                portfolio.getStatus(), products, portfolio.getCreatedAt(), portfolio.getUpdatedAt(), patents);
     }
 }

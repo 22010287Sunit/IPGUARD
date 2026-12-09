@@ -17,6 +17,11 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.time.Instant;
 import java.util.UUID;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -226,6 +231,108 @@ class PatentApiIntegrationTest {
         } finally {
             jdbc.execute("DROP TRIGGER " + trigger);
         }
+    }
+
+    @Test
+    void termObservationsAppendHistoryAndRejectInvalidCorrections() throws Exception {
+        UserSession user=userWithRole("IP_MANAGER"); long patent=createPatent(user,"TERM-"+UUID.randomUUID(),"Term");
+        long other=createPatent(user,"TERM-OTHER-"+UUID.randomUUID(),"Other");
+        long first=id(mvc.perform(post("/api/patents/{id}/term-observations",patent).session(user.session()).with(csrf())
+                .contentType("application/json").content(termJson("EXPIRY","REPORTED","2040-01-01",null,null)))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.recordedByUserId").value(user.id())).andReturn());
+        long correction=id(mvc.perform(post("/api/patents/{id}/term-observations",patent).session(user.session()).with(csrf())
+                .contentType("application/json").content(termJson("EXPIRY","ENTERED","2041-01-01",first,"Corrected")))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.supersedesObservationId").value(first)).andReturn());
+        mvc.perform(get("/api/patents/{id}/term-observations",patent).session(user.session()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(2));
+        mvc.perform(post("/api/patents/{id}/term-observations",other).session(user.session()).with(csrf())
+                .contentType("application/json").content(termJson("EXPIRY","REPORTED","2042-01-01",correction,"Cross patent")))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("CROSS_PATENT_CORRECTION"));
+        mvc.perform(post("/api/patents/{id}/term-observations",patent).session(user.session()).with(csrf())
+                .contentType("application/json").content(termJson("EXPIRY","REPORTED","2042-01-01",first,"Second correction")))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("TERM_OBSERVATION_ALREADY_SUPERSEDED"));
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM audit_event WHERE entity_type='PATENT_TERM_OBSERVATION' AND action='PATENT_TERM_OBSERVATION_CREATED'",Integer.class)).isGreaterThanOrEqualTo(2);
+        String auditAfter=jdbc.queryForObject("SELECT after_json FROM audit_event WHERE entity_type='PATENT_TERM_OBSERVATION' AND entity_id=? AND action='PATENT_TERM_OBSERVATION_CREATED'",String.class,first);
+        assertThat(auditAfter.replaceAll("\\s+","")).contains("\"patentId\":"+patent,"\"dateKind\":\"EXPIRY\"","\"calculationKind\":\"REPORTED\"","\"actorUserId\":"+user.id());
+        assertThat(jdbc.queryForObject("SELECT verification_state FROM patent_term_observation WHERE patent_term_observation_id=?",String.class,first)).isEqualTo("UNVERIFIED");
+    }
+
+    @Test
+    void termKindsVerificationTransitionsAndCrossPortfolioScopeAreEnforced() throws Exception {
+        UserSession user=userWithRole("IP_MANAGER"); long patent=createPatent(user,"TERM-V-"+UUID.randomUUID(),"Term verify");
+        mvc.perform(post("/api/patents/{id}/term-observations",patent).session(user.session()).with(csrf()).contentType("application/json")
+                .content(termJson("GRANT","REPORTED","2040-01-01",null,null))).andExpect(status().isBadRequest());
+        mvc.perform(post("/api/patents/{id}/term-observations",patent).session(user.session()).with(csrf()).contentType("application/json")
+                .content(termJson("EXPIRY","CALCULATED","2040-01-01",null,null))).andExpect(status().isBadRequest());
+        long observation=id(mvc.perform(post("/api/patents/{id}/term-observations",patent).session(user.session()).with(csrf()).contentType("application/json")
+                .content(termJson("EXPIRY","REPORTED","2040-01-01",null,null))).andExpect(status().isCreated()).andReturn());
+        mvc.perform(post("/api/verify/patent-term-observations/{id}/decision",observation).session(user.session()).with(csrf()).contentType("application/json")
+                .content("{\"decision\":\"VERIFIED\"}")).andExpect(status().isConflict());
+        mvc.perform(post("/api/verify/patent-term-observations/{id}/submit",observation).session(user.session()).with(csrf()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.verificationState").value("PENDING_REVIEW"));
+        mvc.perform(post("/api/verify/patent-term-observations/{id}/decision",observation).session(user.session()).with(csrf()).contentType("application/json")
+                .content("{\"decision\":\"VERIFIED\"}")).andExpect(status().isOk());
+        mvc.perform(post("/api/verify/patent-term-observations/{id}/decision",observation).session(user.session()).with(csrf()).contentType("application/json")
+                .content("{\"decision\":\"REJECTED\"}")).andExpect(status().isConflict());
+        mvc.perform(get("/api/patents/{id}/term-observations/current",patent).session(user.session()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.selected.id").value(observation));
+        String portfolioName="Term Scope "+UUID.randomUUID();
+        jdbc.update("INSERT INTO portfolio(name,status,created_by_user_id) VALUES (?,'ACTIVE',?)",portfolioName,user.id());
+        long portfolio=jdbc.queryForObject("SELECT portfolio_id FROM portfolio WHERE name=?",Long.class,portfolioName);
+        String email="term-scoped-"+UUID.randomUUID()+"@example.invalid", password="term-password";
+        jdbc.update("INSERT INTO app_user(email,password_hash,display_name,account_status) VALUES (?,?,?,'ACTIVE')",email,passwordEncoder.encode(password),email);
+        long scopedId=jdbc.queryForObject("SELECT user_id FROM app_user WHERE email=?",Long.class,email);
+        long role=jdbc.queryForObject("SELECT role_id FROM role WHERE role_key='IP_ANALYST'",Long.class);
+        jdbc.update("INSERT INTO user_role_assignment(user_id,role_id,portfolio_id,scope_type,granted_by_user_id) VALUES (?, ?, ?, 'PORTFOLIO', ?)",scopedId,role,portfolio,user.id());
+        MvcResult login=mvc.perform(post("/api/auth/login").with(csrf()).contentType("application/json").content("{\"email\":\""+email+"\",\"password\":\""+password+"\"}")).andExpect(status().isOk()).andReturn();
+        mvc.perform(get("/api/patents/{id}/term-observations",patent).session((MockHttpSession)login.getRequest().getSession(false)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void concurrentPatentTermDecisionsSerializeAndOnlyOneWins() throws Exception {
+        UserSession submitter=userWithRole("IP_MANAGER"), reviewerA=userWithRole("IP_MANAGER"), reviewerB=userWithRole("IP_MANAGER");
+        long patent=createPatent(submitter,"TERM-RACE-"+UUID.randomUUID(),"Term race");
+        long observation=id(mvc.perform(post("/api/patents/{id}/term-observations",patent).session(submitter.session()).with(csrf())
+                .contentType("application/json").content(termJson("EXPIRY","REPORTED","2040-01-01",null,null)))
+                .andExpect(status().isCreated()).andReturn());
+        mvc.perform(post("/api/verify/patent-term-observations/{id}/submit",observation).session(submitter.session()).with(csrf()))
+                .andExpect(status().isOk());
+        var executor=Executors.newFixedThreadPool(2);var ready=new CountDownLatch(2);var start=new CountDownLatch(1);
+        try {
+            Future<Integer> verified=executor.submit(()->termDecision(observation,"VERIFIED",reviewerA,ready,start));
+            Future<Integer> rejected=executor.submit(()->termDecision(observation,"REJECTED",reviewerB,ready,start));
+            assertThat(ready.await(10,TimeUnit.SECONDS)).isTrue();start.countDown();
+            int one=verified.get(30,TimeUnit.SECONDS),two=rejected.get(30,TimeUnit.SECONDS);
+            assertThat(List.of(one,two)).containsExactlyInAnyOrder(200,409);
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM audit_event WHERE entity_type='PATENT_TERM_OBSERVATION' AND entity_id=? AND action='PATENT_TERM_OBSERVATION_DECIDED'",Integer.class,observation)).isEqualTo(1);
+        } finally {start.countDown();executor.shutdownNow();assertThat(executor.awaitTermination(10,TimeUnit.SECONDS)).isTrue();}
+    }
+
+    @Test
+    void patentTermCreationRollsBackWhenAuditInsertFails() throws Exception {
+        UserSession user=userWithRole("IP_MANAGER");long patent=createPatent(user,"TERM-ROLLBACK-"+UUID.randomUUID(),"Term rollback");
+        String trigger="fail_term_audit_"+UUID.randomUUID().toString().replace("-","");
+        jdbc.execute("CREATE TRIGGER "+trigger+" BEFORE INSERT ON audit_event FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='forced audit failure'");
+        try {
+            mvc.perform(post("/api/patents/{id}/term-observations",patent).session(user.session()).with(csrf()).contentType("application/json")
+                    .content(termJson("EXPIRY","REPORTED","2040-01-01",null,null))).andExpect(status().is5xxServerError());
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM patent_term_observation WHERE patent_id=?",Integer.class,patent)).isZero();
+        } finally { jdbc.execute("DROP TRIGGER "+trigger); }
+    }
+
+    private int termDecision(long id,String decision,UserSession user,CountDownLatch ready,CountDownLatch start) throws Exception {
+        ready.countDown();if(!start.await(10,TimeUnit.SECONDS))throw new IllegalStateException("decision barrier timed out");
+        return mvc.perform(post("/api/verify/patent-term-observations/{id}/decision",id).session(user.session()).with(csrf())
+                .contentType("application/json").content("{\"decision\":\""+decision+"\"}"))
+                .andReturn().getResponse().getStatus();
+    }
+
+    private String termJson(String dateKind,String calculationKind,String date,Long supersedes,String reason){
+        String json="{\"dateKind\":\""+dateKind+"\",\"dateValue\":\""+date+"\",\"calculationKind\":\""+calculationKind+"\"";
+        if(supersedes!=null)json+=",\"supersedesObservationId\":"+supersedes;
+        if(reason!=null)json+=",\"correctionReason\":\""+reason+"\"";
+        return json+"}";
     }
 
     private UserSession userWithRole(String roleKey) throws Exception {

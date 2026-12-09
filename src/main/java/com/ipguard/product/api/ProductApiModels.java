@@ -24,10 +24,14 @@ public final class ProductApiModels {
 
     public record ProductSummary(Long id, String productCode, String name, String status) { }
 
+    public record PatentSummary(Long id, String jurisdictionCode, String recordKind,
+                                String identifierDisplay, String title, boolean archived) { }
+
     public record PortfolioRequest(@NotBlank @Size(max = 200) String name, String description) { }
 
     public record PortfolioResponse(Long id, String name, String description, String status,
-                                    List<ProductSummary> products, Instant createdAt, Instant updatedAt) { }
+                                    List<ProductSummary> products, Instant createdAt, Instant updatedAt,
+                                    List<PatentSummary> patents) { }
 
     public record PageResponse<T>(List<T> content, int pageNumber, int pageSize,
                                   long totalElements, int totalPages) { }

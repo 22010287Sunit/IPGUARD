@@ -16,6 +16,9 @@ public final class PatentFamilyModels {
     public record AddFamilyMemberRequest(@NotNull @Positive Long patentId,
             @NotBlank @Size(max = 40) String membershipBasis, @Positive Long sourceReferenceId) { }
 
+    public record UpdateFamilyMemberRequest(@NotBlank @Size(max = 40) String membershipBasis,
+            @Positive Long sourceReferenceId) { }
+
     public record FamilyReviewDecisionRequest(
             @NotBlank @Pattern(regexp = "CONFIRMED|REJECTED") String decision) { }
 

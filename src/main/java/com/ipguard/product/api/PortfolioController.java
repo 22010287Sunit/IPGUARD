@@ -56,4 +56,17 @@ public class PortfolioController {
         portfolios.removeProduct(id, productId, auth);
         return ResponseEntity.noContent().build();
     }
+
+    @PutMapping("/{id}/patents/{patentId}")
+    public PortfolioResponse assignPatent(@PathVariable @Min(1) long id, @PathVariable @Min(1) long patentId,
+                                          Authentication auth) {
+        return portfolios.assignPatent(id, patentId, auth);
+    }
+
+    @DeleteMapping("/{id}/patents/{patentId}")
+    public ResponseEntity<Void> removePatent(@PathVariable @Min(1) long id, @PathVariable @Min(1) long patentId,
+                                             Authentication auth) {
+        portfolios.removePatent(id, patentId, auth);
+        return ResponseEntity.noContent().build();
+    }
 }

@@ -380,6 +380,177 @@ class AuthorizationAndRoleAssignmentIntegrationTest {
                 .isEqualTo(2);
     }
 
+    @Test
+    void portfolioPatentAssignmentIsAuditedAndReturnedOnlyForAuthorizedPortfolio() throws Exception {
+        long adminId = userId(ADMIN_EMAIL);
+        long portfolioA = portfolio("patent-assignment-a");
+        long portfolioB = portfolio("patent-assignment-b");
+        long memberA = user("patent-assignment-a-user", null, null, null, null);
+        assignment(memberA, "IP_ANALYST", portfolioA, "PORTFOLIO", null, adminId);
+        long patent = patent("portfolio-assignment", portfolioB, adminId);
+
+        mvc.perform(put("/api/portfolios/{id}/patents/{patentId}", portfolioA, patent)
+                        .session(login(email(memberA), "password")).with(csrf()))
+                .andExpect(status().isForbidden());
+
+        mvc.perform(put("/api/portfolios/{id}/patents/{patentId}", portfolioA, patent)
+                        .session(adminSession()).with(csrf()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.patents[?(@.id == " + patent + ")]").exists());
+        String after = jdbc.queryForObject("SELECT after_json FROM audit_event WHERE action='PATENT_ASSIGNED_TO_PORTFOLIO' " +
+                "AND entity_id=? ORDER BY audit_event_id DESC LIMIT 1", String.class, portfolioA);
+        assertThat(after.replaceAll("\\s+", "")).contains("\"portfolioId\":" + portfolioA,
+                "\"patentId\":" + patent);
+
+        mvc.perform(get("/api/portfolios/{id}", portfolioA).session(login(email(memberA), "password")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.patents[?(@.id == " + patent + ")]").exists());
+        mvc.perform(delete("/api/portfolios/{id}/patents/{patentId}", portfolioA, patent)
+                        .session(adminSession()).with(csrf())).andExpect(status().isNoContent());
+        String before = jdbc.queryForObject("SELECT before_json FROM audit_event WHERE action='PATENT_REMOVED_FROM_PORTFOLIO' " +
+                "AND entity_id=? ORDER BY audit_event_id DESC LIMIT 1", String.class, portfolioA);
+        assertThat(before.replaceAll("\\s+", "")).contains("\"portfolioId\":" + portfolioA,
+                "\"patentId\":" + patent);
+        mvc.perform(get("/api/portfolios/{id}", portfolioA).session(login(email(memberA), "password")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.patents.length()").value(0));
+    }
+
+    @Test
+    void familyReadsAndMembershipUpdatesAreScopedToAccessibleMemberPatents() throws Exception {
+        long adminId = userId(ADMIN_EMAIL);
+        long portfolioA = portfolio("family-api-a");
+        long portfolioB = portfolio("family-api-b");
+        long submitter = user("family-api-submitter", null, null, null, null);
+        assignment(submitter, "IP_ANALYST", portfolioA, "PORTFOLIO", null, adminId);
+        long patentA = patent("family-api-a", portfolioA, adminId);
+        long patentB = patent("family-api-b", portfolioB, adminId);
+        MvcResult created = mvc.perform(post("/api/patent-families").session(adminSession()).with(csrf())
+                        .contentType("application/json").content("{\"name\":\"Family API " + UUID.randomUUID() + "\"}"))
+                .andExpect(status().isCreated()).andReturn();
+        long familyId = readLong(created, "$.familyId");
+        MockHttpSession scoped = login(email(submitter), "password");
+        mvc.perform(post("/api/patent-families/{familyId}/members", familyId).session(scoped).with(csrf())
+                        .contentType("application/json").content("{\"patentId\":" + patentA +
+                                ",\"membershipBasis\":\"SAME_PRIORITY\"}"))
+                .andExpect(status().isCreated());
+
+        mvc.perform(get("/api/patent-families").session(scoped)).andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.familyId == " + familyId + ")]").exists());
+        mvc.perform(get("/api/patent-families/{familyId}", familyId).session(scoped))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/patent-families/{familyId}/members", familyId).session(scoped))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].patentId").value(patentA));
+        mvc.perform(put("/api/patent-families/{familyId}/members/{patentId}", familyId, patentA)
+                        .session(scoped).with(csrf()).contentType("application/json")
+                        .content("{\"membershipBasis\":\"SAME_INVENTOR\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.membershipBasis").value("SAME_INVENTOR"));
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM audit_event WHERE action='PATENT_FAMILY_MEMBER_UPDATED' " +
+                "AND actor_user_id=?", Integer.class, submitter)).isEqualTo(1);
+
+        long otherUser = user("family-api-outsider", null, null, null, null);
+        assignment(otherUser, "IP_ANALYST", portfolioB, "PORTFOLIO", null, adminId);
+        MockHttpSession outsider = login(email(otherUser), "password");
+        mvc.perform(get("/api/patent-families/{familyId}", familyId).session(outsider))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/patent-families/{familyId}/members", familyId).session(outsider))
+                .andExpect(status().isForbidden());
+        mvc.perform(put("/api/patent-families/{familyId}/members/{patentId}", familyId, patentB)
+                        .session(outsider).with(csrf()).contentType("application/json")
+                        .content("{\"membershipBasis\":\"SAME_PRIORITY\"}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void patentRelationshipTypesDirectionsValidationAndTransitionsAreAudited() throws Exception {
+        long adminId=userId(ADMIN_EMAIL), portfolio=portfolio("relationships");
+        long submitter=user("relationship-submitter",null,null,null,null);
+        long reviewer=user("relationship-reviewer",null,null,null,null);
+        assignment(submitter,"IP_ANALYST",portfolio,"PORTFOLIO",null,adminId);
+        assignment(reviewer,"IP_MANAGER",portfolio,"PORTFOLIO",null,adminId);
+        long from=patent("relationship-from",portfolio,adminId), to=patent("relationship-to",portfolio,adminId);
+        MockHttpSession submitterSession=login(email(submitter),"password"), reviewerSession=login(email(reviewer),"password");
+        String[] types={"PRIORITY","PCT_PARENT","NATIONAL_PHASE_FROM","CONTINUATION_OF","DIVISIONAL_FROM"};
+        long firstId=-1;
+        for(String type:types){
+            MvcResult created=mvc.perform(post("/api/patent-relationships").session(submitterSession).with(csrf())
+                    .contentType("application/json").content(relationshipJson(from,to,type)))
+                    .andExpect(status().isCreated()).andExpect(jsonPath("$.fromPatentId").value(from))
+                    .andExpect(jsonPath("$.toPatentId").value(to)).andExpect(jsonPath("$.reviewState").value("PENDING_REVIEW")).andReturn();
+            long id=readLong(created,"$.id"); if(firstId<0) firstId=id;
+        }
+        mvc.perform(get("/api/patent-relationships?patentId={id}&direction=SOURCE",from).session(submitterSession))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(5));
+        mvc.perform(get("/api/patent-relationships?patentId={id}&direction=TARGET",to).session(submitterSession))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(5));
+        mvc.perform(get("/api/patent-relationships?patentId={id}&direction=EITHER",from).session(submitterSession))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(5));
+        mvc.perform(put("/api/patent-relationships/{id}",firstId).session(submitterSession).with(csrf())
+                .contentType("application/json").content("{\"effectiveDate\":\"2026-01-15\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.effectiveDate").value("2026-01-15"));
+        mvc.perform(post("/api/patent-relationships").session(submitterSession).with(csrf()).contentType("application/json")
+                .content(relationshipJson(from,to,"PRIORITY"))).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("DUPLICATE_PATENT_RELATIONSHIP"));
+        mvc.perform(post("/api/patent-relationships").session(submitterSession).with(csrf()).contentType("application/json")
+                .content(relationshipJson(from,from,"PRIORITY"))).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SELF_RELATIONSHIP"));
+        mvc.perform(post("/api/patent-relationships").session(submitterSession).with(csrf()).contentType("application/json")
+                .content(relationshipJson(from,to,"DIVISION"))).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("INVALID_RELATIONSHIP_TYPE"));
+        mvc.perform(post("/api/patent-relationships").session(adminSession()).with(csrf()).contentType("application/json")
+                .content(relationshipJson(from,Long.MAX_VALUE,"PRIORITY"))).andExpect(status().isNotFound());
+        mvc.perform(post("/api/patent-relationships").session(adminSession()).with(csrf()).contentType("application/json")
+                .content("{\"fromPatentId\":"+from+",\"toPatentId\":"+to+",\"relationshipType\":\"PRIORITY\",\"sourceReferenceId\":999999999}"))
+                .andExpect(status().isNotFound());
+
+        mvc.perform(post("/api/patent-relationships/{id}/decision",firstId).session(reviewerSession).with(csrf())
+                .contentType("application/json").content("{\"decision\":\"REJECTED\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.reviewState").value("REJECTED"));
+        mvc.perform(post("/api/patent-relationships/{id}/resubmit",firstId).session(submitterSession).with(csrf()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(firstId))
+                .andExpect(jsonPath("$.reviewState").value("PENDING_REVIEW"));
+        mvc.perform(post("/api/patent-relationships/{id}/decision",firstId).session(reviewerSession).with(csrf())
+                .contentType("application/json").content("{\"decision\":\"CONFIRMED\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.reviewState").value("CONFIRMED"));
+        mvc.perform(post("/api/patent-relationships/{id}/resubmit",firstId).session(submitterSession).with(csrf()))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("INVALID_RELATIONSHIP_TRANSITION"));
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM audit_event WHERE entity_type='PATENT_RELATIONSHIP' AND entity_id=? " +
+                "AND action IN ('PATENT_RELATIONSHIP_CREATED','PATENT_RELATIONSHIP_REVIEWED','PATENT_RELATIONSHIP_RESUBMITTED')",Integer.class,firstId)).isEqualTo(4);
+        String snapshot=jdbc.queryForObject("SELECT after_json FROM audit_event WHERE entity_type='PATENT_RELATIONSHIP' AND entity_id=? " +
+                "AND action='PATENT_RELATIONSHIP_RESUBMITTED' ORDER BY audit_event_id DESC LIMIT 1",String.class,firstId);
+        assertThat(snapshot.replaceAll("\\s+","")).contains("\"relationshipId\":"+firstId,"\"fromPatentId\":"+from,
+                "\"toPatentId\":"+to,"\"relationshipType\":\"PRIORITY\"","\"reviewState\":\"PENDING_REVIEW\"","\"actorUserId\":"+submitter);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM audit_event WHERE entity_type='PATENT_RELATIONSHIP' " +
+                "AND entity_id=? AND action='PATENT_RELATIONSHIP_UPDATED' AND actor_user_id=?",Integer.class,firstId,submitter)).isEqualTo(1);
+    }
+
+    @Test
+    void relationshipGetAndPagedListHideRowsWithEitherPatentOutsideScope() throws Exception {
+        long adminId=userId(ADMIN_EMAIL), portfolioA=portfolio("relationship-scope-a"),
+                portfolioB=portfolio("relationship-scope-b"), portfolioC=portfolio("relationship-scope-c");
+        long user=user("relationship-scope-user",null,null,null,null);
+        assignment(user,"IP_ANALYST",portfolioA,"PORTFOLIO",null,adminId);
+        assignment(user,"IP_ANALYST",portfolioB,"PORTFOLIO",null,adminId);
+        long from=patent("relationship-scope-from",portfolioA,adminId);
+        long to=patent("relationship-scope-to",portfolioB,adminId);
+        long outside=patent("relationship-scope-outside",portfolioC,adminId);
+        MvcResult visible=mvc.perform(post("/api/patent-relationships").session(adminSession()).with(csrf())
+                .contentType("application/json").content(relationshipJson(from,to,"PRIORITY"))).andExpect(status().isCreated()).andReturn();
+        MvcResult hidden=mvc.perform(post("/api/patent-relationships").session(adminSession()).with(csrf())
+                .contentType("application/json").content(relationshipJson(from,outside,"PCT_PARENT"))).andExpect(status().isCreated()).andReturn();
+        long hiddenId=readLong(hidden,"$.id");
+        MockHttpSession session=login(email(user),"password");
+        mvc.perform(get("/api/patent-relationships/{id}",hiddenId).session(session)).andExpect(status().isForbidden());
+        mvc.perform(get("/api/patent-relationships?patentId={id}&direction=SOURCE&page=0&size=1",from).session(session))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content.length()").value(1))
+                .andExpect(jsonPath("$.content[0].id").value(readLong(visible,"$.id")));
+        mvc.perform(get("/api/patent-relationships?patentId={id}&direction=SOURCE&page=1&size=1",from).session(session))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content.length()").value(0));
+    }
+
+    private String relationshipJson(long from,long to,String type){
+        return "{\"fromPatentId\":"+from+",\"toPatentId\":"+to+",\"relationshipType\":\""+type+"\"}";
+    }
+
     private void assertAssignmentAudit(String action, long assignmentId, long actorId, String jsonColumn,
                                        long targetId, String role, long portfolioId, Instant expiresAt) {
         var row = jdbc.query("SELECT actor_user_id," + jsonColumn + " FROM audit_event WHERE action=? AND entity_id=? " +
