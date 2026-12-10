@@ -29,7 +29,6 @@ class GroupBV2MigrationIntegrationTest {
         registry.add("spring.datasource.url", MYSQL::getJdbcUrl);
         registry.add("spring.datasource.username", MYSQL::getUsername);
         registry.add("spring.datasource.password", MYSQL::getPassword);
-        registry.add("spring.flyway.target", () -> "2");
     }
 
     @Autowired JdbcTemplate jdbc;
@@ -44,7 +43,7 @@ class GroupBV2MigrationIntegrationTest {
         assertThat(jdbc.queryForList("SELECT code FROM standard_status_code ORDER BY code", String.class))
                 .containsExactly("ABANDONED", "EXPIRED", "GRANTED", "PENDING", "UNKNOWN", "WITHDRAWN");
         assertThat(jdbc.queryForList("SELECT version FROM flyway_schema_history WHERE success=TRUE ORDER BY installed_rank", Integer.class))
-                .containsExactly(1, 2);
+                .containsExactly(1, 2, 3, 4, 5);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM role", Integer.class)).isEqualTo(6);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM permission", Integer.class)).isEqualTo(6);
     }
