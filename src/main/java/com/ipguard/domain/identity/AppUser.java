@@ -81,4 +81,10 @@ public class AppUser {
     public String getAccountStatus() {
         return accountStatus;
     }
+
+    public Instant getCreatedAt() { return createdAt; }
+
+    public Instant getLastLoginAt() { return lastLoginAt; }
+
+    public void setAccountStatus(String accountStatus) { this.accountStatus = accountStatus; }
 }

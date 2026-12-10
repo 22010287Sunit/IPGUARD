@@ -300,11 +300,14 @@ class AuthorizationAndRoleAssignmentIntegrationTest {
     void administratorsCannotGrantPrivilegedOrEscalatingRoles() throws Exception {
         long portfolio = portfolio("prohibited-roles");
         long target = user("prohibited-target", null, null, null, null);
-        for (String role : new String[]{"IP_MANAGER", "LEGAL_REVIEWER", "ADMIN"}) {
+        for (String role : new String[]{"IP_MANAGER", "LEGAL_REVIEWER"}) {
             mvc.perform(post("/api/admin/users/{userId}/role-assignments", target).session(adminSession()).with(csrf())
                             .contentType("application/json").content("{\"roleKey\":\"" + role + "\",\"portfolioId\":" + portfolio + "}"))
-                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("ROLE_NOT_ASSIGNABLE"));
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("ROLE_PRIVILEGE_ESCALATION"));
         }
+        mvc.perform(post("/api/admin/users/{userId}/role-assignments", target).session(adminSession()).with(csrf())
+                        .contentType("application/json").content("{\"roleKey\":\"ADMIN\",\"portfolioId\":" + portfolio + "}"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("ROLE_NOT_ASSIGNABLE"));
     }
 
     @Test

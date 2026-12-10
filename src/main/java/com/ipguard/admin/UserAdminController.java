@@ -1,0 +1,38 @@
+package com.ipguard.admin;
+
+import com.ipguard.admin.UserManagementModels.CreateUserRequest;
+import com.ipguard.admin.UserManagementModels.StatusRequest;
+import com.ipguard.admin.UserManagementModels.UserPage;
+import com.ipguard.admin.UserManagementModels.UserResponse;
+import jakarta.validation.Valid;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.*;
+
+import java.net.URI;
+
+@RestController
+@RequestMapping("/api/admin/users")
+public class UserAdminController {
+    private final UserAdminService users;
+
+    public UserAdminController(UserAdminService users) { this.users = users; }
+
+    @PostMapping
+    public ResponseEntity<UserResponse> create(@Valid @RequestBody CreateUserRequest request, Authentication authentication) {
+        UserResponse response = users.create(request, authentication);
+        return ResponseEntity.created(URI.create("/api/admin/users/" + response.userId())).body(response);
+    }
+
+    @GetMapping
+    public UserPage list(@RequestParam(defaultValue = "0") int page,
+                         @RequestParam(defaultValue = "25") int size, Authentication authentication) {
+        return users.list(page, size, authentication);
+    }
+
+    @PatchMapping("/{userId}/status")
+    public UserResponse status(@PathVariable long userId, @Valid @RequestBody StatusRequest request,
+                               Authentication authentication) {
+        return users.setStatus(userId, request.status(), authentication);
+    }
+}
