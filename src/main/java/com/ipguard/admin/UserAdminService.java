@@ -86,6 +86,7 @@ public class UserAdminService {
         }
         List<UserListItem> content = pageUsers.stream().map(user -> new UserListItem(user.getUserId(), user.getEmail(),
                 user.getDisplayName(), user.getAccountStatus(), user.getLastLoginAt(), user.getCreatedAt(),
+                user.getFailedLoginAttempts(), user.getLockedAt(), user.isMustChangePassword(),
                 assignmentsByUser.get(user.getUserId()))).toList();
         return new UserPage(content, page, size, usersPage.getTotalElements(), usersPage.getTotalPages());
     }
@@ -95,10 +96,12 @@ public class UserAdminService {
         long actorId = authorizer.requireGlobal(authentication, "ADMINISTER");
         String status = requestedStatus == null ? "" : requestedStatus.trim().toUpperCase(Locale.ROOT);
         if (!status.equals("ACTIVE") && !status.equals("DISABLED"))
-            throw new BadRequest("Status must be ACTIVE or DISABLED.", "INVALID_ACCOUNT_STATUS");
+            throw new BadRequest("Status must be ACTIVE or DISABLED. Locked accounts must use the unlock operation.", "INVALID_ACCOUNT_STATUS");
 
         jdbc.query("SELECT user_id FROM app_user WHERE account_status='ACTIVE' FOR UPDATE", (rs) -> { while (rs.next()) { /* lock active users */ } });
         AppUser user = users.findById(userId).orElseThrow(() -> new NotFound("User", userId));
+        if (user.getAccountStatus().equals("LOCKED"))
+            throw new Conflict("Locked accounts must be unlocked using the unlock operation.", "ACCOUNT_LOCKED");
         if (status.equals("DISABLED") && actorId == userId)
             throw new BadRequest("Administrators cannot disable their own account.", "CANNOT_DISABLE_SELF");
         String before = user.getAccountStatus();
@@ -113,6 +116,20 @@ public class UserAdminService {
         audit.write(actorId, "app_user", userId, status.equals("DISABLED") ? "USER_DISABLED" : "USER_ENABLED",
                 new StatusAudit(before), new StatusAudit(status));
         return response;
+    }
+
+    @Transactional
+    public UserResponse unlock(long userId, Authentication authentication) {
+        long actorId = authorizer.requireGlobal(authentication, "ADMINISTER");
+        AppUser user = users.findByIdForUpdate(userId).orElseThrow(() -> new NotFound("User", userId));
+        if (!user.getAccountStatus().equals("LOCKED"))
+            throw new Conflict("Only locked accounts can be unlocked.", "ACCOUNT_NOT_LOCKED");
+        if (actorId == userId) throw new BadRequest("Administrators cannot unlock their own account.", "CANNOT_UNLOCK_SELF");
+        jdbc.update("UPDATE app_user SET account_status='ACTIVE',failed_login_attempts=0,locked_at=NULL,must_change_password=TRUE WHERE user_id=?", userId);
+        audit.write(actorId, "app_user", userId, "ACCOUNT_UNLOCKED",
+                new UnlockAudit("LOCKED", user.getFailedLoginAttempts(), user.getLockedAt(), user.isMustChangePassword()),
+                new UnlockAudit("ACTIVE", 0, null, true));
+        return new UserResponse(userId, user.getEmail(), user.getDisplayName(), "ACTIVE");
     }
 
     boolean isActiveGlobalAdmin(long userId) {
@@ -130,4 +147,6 @@ public class UserAdminService {
     }
 
     private record StatusAudit(String accountStatus) { }
+    private record UnlockAudit(String accountStatus, int failedLoginAttempts, java.time.Instant lockedAt,
+                               boolean mustChangePassword) { }
 }

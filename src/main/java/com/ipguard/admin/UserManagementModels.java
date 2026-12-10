@@ -21,7 +21,8 @@ public final class UserManagementModels {
                                  Long portfolioId, Long matterId, Instant expiresAt) { }
 
     public record UserListItem(long userId, String email, String displayName, String accountStatus,
-                               Instant lastLoginAt, Instant createdAt, List<RoleAssignment> roleAssignments) { }
+                               Instant lastLoginAt, Instant createdAt, int failedLoginAttempts, Instant lockedAt,
+                               boolean mustChangePassword, List<RoleAssignment> roleAssignments) { }
 
     public record UserPage(List<UserListItem> content, int page, int size, long totalElements, int totalPages) { }
 }

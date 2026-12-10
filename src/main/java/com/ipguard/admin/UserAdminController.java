@@ -35,4 +35,9 @@ public class UserAdminController {
                                Authentication authentication) {
         return users.setStatus(userId, request.status(), authentication);
     }
+
+    @PostMapping("/{userId}/unlock")
+    public UserResponse unlock(@PathVariable long userId, Authentication authentication) {
+        return users.unlock(userId, authentication);
+    }
 }

@@ -31,7 +31,8 @@ public class SecurityConfiguration {
 
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http,
-                                            com.ipguard.product.service.GlobalPermissionAuthorizer authorizer) throws Exception {
+                                            com.ipguard.product.service.GlobalPermissionAuthorizer authorizer,
+                                            org.springframework.jdbc.core.JdbcTemplate jdbc) throws Exception {
         CookieCsrfTokenRepository csrf = CookieCsrfTokenRepository.withHttpOnlyFalse();
         csrf.setCookieName("XSRF-TOKEN");
         csrf.setHeaderName("X-XSRF-TOKEN");
@@ -53,13 +54,25 @@ public class SecurityConfiguration {
                         .accessDeniedHandler((request, response, exception) -> {
                             response.setStatus(HttpStatus.FORBIDDEN.value());
                             response.setContentType("application/problem+json");
-                            response.getWriter().write("{\"type\":\"about:blank\",\"title\":\"Forbidden\",\"status\":403,\"detail\":\"The request is not permitted.\",\"code\":\"FORBIDDEN\"}");
+                            var authentication = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+                            boolean passwordChangeRequired = authentication != null && authentication.isAuthenticated()
+                                    && !"anonymousUser".equals(authentication.getName())
+                                    && Boolean.TRUE.equals(jdbc.queryForObject(
+                                    "SELECT must_change_password FROM app_user WHERE email=? AND account_status='ACTIVE'",
+                                    Boolean.class, authentication.getName()));
+                            if (passwordChangeRequired) {
+                                response.setContentType("application/json");
+                                response.getWriter().write("{\"error\":\"PASSWORD_CHANGE_REQUIRED\",\"code\":\"PASSWORD_CHANGE_REQUIRED\"}");
+                            } else {
+                                response.getWriter().write("{\"type\":\"about:blank\",\"title\":\"Forbidden\",\"status\":403,\"detail\":\"The request is not permitted.\",\"code\":\"FORBIDDEN\"}");
+                            }
                         }))
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED)
                         .sessionFixation(f -> f.changeSessionId()))
                 .requestCache(c -> c.disable())
                 .logout(l -> l.disable()).httpBasic(b -> b.disable()).formLogin(f -> f.disable());
         http.addFilterAfter(new CsrfCookieMaterializer(), org.springframework.security.web.csrf.CsrfFilter.class);
+        http.addFilterBefore(new AccountAccessFilter(jdbc), org.springframework.security.web.access.intercept.AuthorizationFilter.class);
         return http.build();
     }
 

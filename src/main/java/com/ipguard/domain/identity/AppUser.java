@@ -56,6 +56,15 @@ public class AppUser {
     @Column(name = "last_login_at", columnDefinition = "timestamp(6)")
     private Instant lastLoginAt;
 
+    @Column(name = "failed_login_attempts", nullable = false)
+    private int failedLoginAttempts;
+
+    @Column(name = "locked_at", columnDefinition = "timestamp(6)")
+    private Instant lockedAt;
+
+    @Column(name = "must_change_password", nullable = false)
+    private boolean mustChangePassword;
+
     protected AppUser() {
     }
 
@@ -85,6 +94,12 @@ public class AppUser {
     public Instant getCreatedAt() { return createdAt; }
 
     public Instant getLastLoginAt() { return lastLoginAt; }
+
+    public int getFailedLoginAttempts() { return failedLoginAttempts; }
+
+    public Instant getLockedAt() { return lockedAt; }
+
+    public boolean isMustChangePassword() { return mustChangePassword; }
 
     public void setAccountStatus(String accountStatus) { this.accountStatus = accountStatus; }
 }

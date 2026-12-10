@@ -86,7 +86,8 @@ class AuthenticationIntegrationTest {
         String missing=mvc.perform(post("/api/auth/login").with(csrf()).contentType("application/json")
                 .content("{\"email\":\"missing@example.invalid\",\"password\":\"wrong\"}"))
                 .andExpect(status().isUnauthorized()).andReturn().getResponse().getContentAsString();
-        assertThat(wrong).isEqualTo(missing).contains("Invalid email or password");
+        assertThat(wrong).contains("Invalid email or password", "attemptsRemaining");
+        assertThat(missing).contains("Invalid email or password").doesNotContain("attemptsRemaining");
         assertThat(auditCount("LOGIN_FAILURE")).isEqualTo(failuresBefore+2);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM audit_event WHERE action='LOGIN_FAILURE' AND actor_user_id IS NULL",Integer.class))
                 .isEqualTo(unknownAccountFailuresBefore+1);
