@@ -15,4 +15,9 @@ export const authApi = {
   async logout(): Promise<void> {
     await apiClient.post<void>('/auth/logout');
   },
+
+  async completeRequiredPasswordChange(newPassword: string): Promise<AuthUser> {
+    const response = await apiClient.post<AuthUser>('/auth/complete-required-password-change', { newPassword });
+    return response.data;
+  },
 };

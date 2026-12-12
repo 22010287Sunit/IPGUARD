@@ -140,11 +140,57 @@ class UserManagementIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM audit_event WHERE entity_id=? AND action IN ('USER_ENABLED','USER_DISABLED')", Integer.class, userId)).isEqualTo(2);
 
         MockHttpSession newAdmin = login(normalizedEmail, password);
+        mvc.perform(post("/api/auth/complete-required-password-change").session(newAdmin).with(csrf())
+                        .contentType("application/json").content("{\"newPassword\":\"PostCreatePassword#456\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.mustChangePassword").value(false));
         mvc.perform(patch("/api/admin/users/{id}/status", userId(ADMIN_EMAIL)).session(newAdmin).with(csrf())
                         .contentType("application/json").content("{\"status\":\"DISABLED\"}"))
                 .andExpect(status().isOk());
         mvc.perform(delete("/api/admin/role-assignments/{id}", assignmentId(userId)).session(newAdmin).with(csrf()))
                 .andExpect(status().isConflict());
+    }
+
+    @Test
+    void apiCreatedUserMustReplaceTemporaryPasswordBeforeNormalAccess() throws Exception {
+        MockHttpSession admin = login(ADMIN_EMAIL, ADMIN_PASSWORD);
+        String email = "first-login-" + UUID.randomUUID() + "@example.invalid";
+        String temporaryPassword = "TemporaryPassword#123";
+        String newPassword = "ChosenPassword#456";
+        MvcResult created = mvc.perform(post("/api/admin/users").session(admin).with(csrf())
+                        .contentType("application/json")
+                        .content("{\"email\":\"" + email + "\",\"displayName\":\"First Login\",\"password\":\"" + temporaryPassword + "\"}"))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.password").doesNotExist())
+                .andExpect(jsonPath("$.passwordHash").doesNotExist()).andReturn();
+        long userId = Long.parseLong(com.jayway.jsonpath.JsonPath.read(created.getResponse().getContentAsString(), "$.userId").toString());
+        long adminId = userId(ADMIN_EMAIL);
+        long analystRoleId = jdbc.queryForObject("SELECT role_id FROM role WHERE role_key='IP_ANALYST'", Long.class);
+        jdbc.update("INSERT INTO user_role_assignment(user_id,role_id,scope_type,granted_by_user_id) VALUES (?,?,'GLOBAL',?)",
+                userId, analystRoleId, adminId);
+        assertThat(jdbc.queryForObject("SELECT must_change_password FROM app_user WHERE user_id=?", Boolean.class, userId)).isTrue();
+
+        MockHttpSession firstLogin = login(email, temporaryPassword);
+        mvc.perform(get("/api/auth/me").session(firstLogin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.mustChangePassword").value(true));
+        mvc.perform(get("/api/products").session(firstLogin)).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("PASSWORD_CHANGE_REQUIRED"));
+        mvc.perform(post("/api/auth/logout").session(firstLogin).with(csrf())).andExpect(status().isNoContent());
+
+        MockHttpSession passwordChange = login(email, temporaryPassword);
+        mvc.perform(post("/api/auth/complete-required-password-change").session(passwordChange).with(csrf())
+                        .contentType("application/json").content("{\"newPassword\":\"" + newPassword + "\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.mustChangePassword").value(false));
+        assertThat(jdbc.queryForObject("SELECT must_change_password FROM app_user WHERE user_id=?", Boolean.class, userId)).isFalse();
+        mvc.perform(get("/api/products").session(passwordChange)).andExpect(status().isOk());
+        mvc.perform(post("/api/auth/login").with(csrf()).contentType("application/json")
+                        .content("{\"email\":\"" + email + "\",\"password\":\"" + temporaryPassword + "\"}"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/auth/login").with(csrf()).contentType("application/json")
+                        .content("{\"email\":\"" + email + "\",\"password\":\"" + newPassword + "\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.mustChangePassword").value(false));
+
+        String audit = jdbc.queryForObject("SELECT CONCAT(COALESCE(before_json,''),COALESCE(after_json,'')) FROM audit_event WHERE entity_id=? AND action='USER_CREATED'", String.class, userId);
+        assertThat(audit).doesNotContain(temporaryPassword, newPassword,
+                jdbc.queryForObject("SELECT password_hash FROM app_user WHERE user_id=?", String.class, userId));
     }
 
     private MockHttpSession login(String email, String password) throws Exception {

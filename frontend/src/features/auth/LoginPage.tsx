@@ -23,8 +23,8 @@ export function LoginPage() {
     setError('');
     setBusy(true);
     try {
-      await login({ email, password });
-      navigate(returnTo, { replace: true });
+      const user = await login({ email, password });
+      navigate(user.mustChangePassword ? '/change-password-required' : returnTo, { replace: true });
     } catch (loginError) {
       setError(getLoginErrorMessage(loginError));
     } finally {
@@ -65,6 +65,7 @@ export function LoginPage() {
                   </Button>
                 </Stack>
               </Box>
+              <Typography variant="caption" color="text.secondary" textAlign="center">Forgot your password? Contact your administrator.</Typography>
               <Typography variant="caption" color="text.secondary" textAlign="center">Your session is secured by your organization’s sign-in service.</Typography>
             </Stack>
           </CardContent>

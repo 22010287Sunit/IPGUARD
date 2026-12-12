@@ -15,6 +15,12 @@ public final class UserManagementModels {
 
     public record UserResponse(long userId, String email, String displayName, String status) { }
 
+    public record PasswordChangeRequirementResponse(long userId, boolean mustChangePassword) { }
+
+    public record TemporaryPasswordRequest(@NotBlank String temporaryPassword) { }
+
+    public record PasswordResetResponse(long userId, boolean mustChangePassword, String status) { }
+
     public record StatusRequest(@NotBlank String status) { }
 
     public record RoleAssignment(long assignmentId, String roleKey, String scopeType,

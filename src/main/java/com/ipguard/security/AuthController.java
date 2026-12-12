@@ -186,6 +186,13 @@ public class AuthController {
             SecurityContextHolder.clearContext();
             return ResponseEntity.status(401).body(Map.of("error", "Authentication is required.", "code", "UNAUTHORIZED"));
         }
+        var session = req.getSession(false);
+        if (account.mustChangePassword() && session != null
+                && !Boolean.TRUE.equals(session.getAttribute("IPGUARD_MUST_CHANGE_PASSWORD_AT_LOGIN"))) {
+            session.invalidate();
+            SecurityContextHolder.clearContext();
+            return ResponseEntity.status(401).body(Map.of("error", "Authentication is required.", "code", "UNAUTHORIZED"));
+        }
         return ResponseEntity.ok(new Me(account.id(), account.name(), roleNames(account.id()), account.mustChangePassword()));
     }
 

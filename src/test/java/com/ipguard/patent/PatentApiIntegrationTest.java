@@ -55,6 +55,33 @@ class PatentApiIntegrationTest {
     @Autowired PasswordEncoder passwordEncoder;
 
     @Test
+    void authenticatedUserCanListActiveJurisdictionsInCodeOrder() throws Exception {
+        MockHttpSession session = authenticatedUserWithoutRole();
+        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        String firstCode = "A-" + suffix;
+        String inactiveCode = "M-" + suffix;
+        String lastCode = "Z-" + suffix;
+        jdbc.update("INSERT INTO jurisdiction(code,name,active) VALUES (?,?,TRUE)", firstCode, "First " + suffix);
+        jdbc.update("INSERT INTO jurisdiction(code,name,active) VALUES (?,?,FALSE)", inactiveCode, "Inactive " + suffix);
+        jdbc.update("INSERT INTO jurisdiction(code,name,active) VALUES (?,?,TRUE)", lastCode, "Last " + suffix);
+
+        mvc.perform(get("/api/jurisdictions").session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(3))
+                .andExpect(jsonPath("$[0].id").isNumber())
+                .andExpect(jsonPath("$[0].code").value(firstCode))
+                .andExpect(jsonPath("$[0].name").value("First " + suffix))
+                .andExpect(jsonPath("$[0].active").doesNotExist())
+                .andExpect(jsonPath("$[1].code").value("US"))
+                .andExpect(jsonPath("$[2].code").value(lastCode));
+    }
+
+    @Test
+    void jurisdictionListRequiresAuthentication() throws Exception {
+        mvc.perform(get("/api/jurisdictions")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
     void sourceReferenceCanBeCreatedReadAndAudited() throws Exception {
         UserSession user = userWithRole("IP_MANAGER");
         String sourceName = "Source " + UUID.randomUUID();
@@ -351,6 +378,18 @@ class PatentApiIntegrationTest {
                 .andExpect(status().isOk()).andReturn();
         return new UserSession(userId, email, displayName,
                 (MockHttpSession) login.getRequest().getSession(false));
+    }
+
+    private MockHttpSession authenticatedUserWithoutRole() throws Exception {
+        String suffix = UUID.randomUUID().toString();
+        String email = "jurisdiction-read-" + suffix + "@example.invalid";
+        String password = "password-" + suffix;
+        jdbc.update("INSERT INTO app_user(email,password_hash,display_name,account_status) VALUES (?,?,?,'ACTIVE')",
+                email, passwordEncoder.encode(password), "Jurisdiction Reader " + suffix);
+        MvcResult login = mvc.perform(post("/api/auth/login").with(csrf()).contentType("application/json")
+                        .content("{\"email\":\"" + email + "\",\"password\":\"" + password + "\"}"))
+                .andExpect(status().isOk()).andReturn();
+        return (MockHttpSession) login.getRequest().getSession(false);
     }
 
     private long createPatent(UserSession user, String display, String title) throws Exception {

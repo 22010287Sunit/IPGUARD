@@ -9,6 +9,7 @@ export const apiClient = axios.create({
 
 type SessionExpiredListener = () => void;
 const sessionExpiredListeners = new Set<SessionExpiredListener>();
+const passwordChangeListeners = new Set<SessionExpiredListener>();
 let sessionExpiryPublished = false;
 
 export function subscribeToSessionExpiry(listener: SessionExpiredListener): () => void {
@@ -16,6 +17,11 @@ export function subscribeToSessionExpiry(listener: SessionExpiredListener): () =
   return () => {
     sessionExpiredListeners.delete(listener);
   };
+}
+
+export function subscribeToRequiredPasswordChange(listener: SessionExpiredListener): () => void {
+  passwordChangeListeners.add(listener);
+  return () => passwordChangeListeners.delete(listener);
 }
 
 export function markSessionAuthenticated(): void {
@@ -50,6 +56,10 @@ function isExpectedAuthenticationFailure(error: AxiosError): boolean {
 apiClient.interceptors.response.use(
   (response) => response,
   (error: AxiosError) => {
+    const body = error.response?.data as { code?: string } | undefined;
+    if (error.response?.status === 403 && body?.code === 'PASSWORD_CHANGE_REQUIRED') {
+      passwordChangeListeners.forEach((listener) => listener());
+    }
     if (error.response?.status === 401 && !isExpectedAuthenticationFailure(error)) {
       publishSessionExpiry();
     }

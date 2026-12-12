@@ -13,20 +13,21 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import java.io.IOException;
 /** Enforces current account status and mandatory password replacement for existing sessions. */
 public class AccountAccessFilter extends OncePerRequestFilter {
+    static final String ACCOUNT_STATE_ATTRIBUTE = AccountAccessFilter.class.getName() + ".accountState";
     private final JdbcTemplate jdbc;
 
     public AccountAccessFilter(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
     }
 
-    private record AccountState(String status, boolean mustChangePassword) { }
+    record AccountState(String status, boolean mustChangePassword) { }
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         if (authentication == null || !authentication.isAuthenticated() || authentication instanceof AnonymousAuthenticationToken
-                || !request.getServletPath().startsWith("/api/")) {
+                || !apiPath(request).startsWith("/api/")) {
             chain.doFilter(request, response);
             return;
         }
@@ -34,6 +35,7 @@ public class AccountAccessFilter extends OncePerRequestFilter {
         var states = jdbc.query("SELECT account_status,must_change_password FROM app_user WHERE email=?",
                 (rs, row) -> new AccountState(rs.getString("account_status"), rs.getBoolean("must_change_password")),
                 authentication.getName());
+        if (!states.isEmpty()) request.setAttribute(ACCOUNT_STATE_ATTRIBUTE, states.getFirst());
         if (states.isEmpty() || !"ACTIVE".equals(states.getFirst().status())) {
             var session = request.getSession(false);
             if (session != null) session.invalidate();
@@ -67,9 +69,15 @@ public class AccountAccessFilter extends OncePerRequestFilter {
 
     private boolean isAllowedDuringRequiredChange(HttpServletRequest request) {
         String method = request.getMethod();
-        String path = request.getServletPath();
+        String path = apiPath(request);
         return ("GET".equals(method) && "/api/auth/me".equals(path))
                 || ("POST".equals(method) && "/api/auth/logout".equals(path))
                 || ("POST".equals(method) && "/api/auth/complete-required-password-change".equals(path));
+    }
+
+    private String apiPath(HttpServletRequest request) {
+        String requestUri = request.getRequestURI();
+        String contextPath = request.getContextPath();
+        return requestUri.substring(contextPath.length());
     }
 }

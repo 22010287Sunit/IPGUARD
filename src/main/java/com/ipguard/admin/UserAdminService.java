@@ -53,7 +53,9 @@ public class UserAdminService {
         passwordPolicy.validate(request.password());
         if (users.existsByEmail(email)) throw new Duplicate("A user with this email already exists.", "DUPLICATE_EMAIL");
 
-        AppUser user = users.saveAndFlush(new AppUser(email, passwordEncoder.encode(request.password()), displayName, "ACTIVE"));
+        AppUser newUser = new AppUser(email, passwordEncoder.encode(request.password()), displayName, "ACTIVE");
+        newUser.setMustChangePassword(true);
+        AppUser user = users.saveAndFlush(newUser);
         UserResponse response = new UserResponse(user.getUserId(), user.getEmail(), user.getDisplayName(), user.getAccountStatus());
         audit.write(actorId, "app_user", user.getUserId(), "USER_CREATED", null, response);
         return response;
@@ -132,6 +134,44 @@ public class UserAdminService {
         return new UserResponse(userId, user.getEmail(), user.getDisplayName(), "ACTIVE");
     }
 
+    @Transactional
+    public PasswordChangeRequirementResponse requirePasswordChange(long userId, Authentication authentication) {
+        long actorId = authorizer.requireGlobal(authentication, "ADMINISTER");
+        if (actorId == userId)
+            throw new BadRequest("Administrators cannot require a password change for their own account.", "CANNOT_REQUIRE_SELF");
+        AppUser user = users.findByIdForUpdate(userId).orElseThrow(() -> new NotFound("User", userId));
+        if (!"ACTIVE".equals(user.getAccountStatus()))
+            throw new Conflict("Password replacement can only be required for an active account.", "USER_NOT_ACTIVE");
+        boolean alreadyRequired = user.isMustChangePassword();
+        if (!alreadyRequired) {
+            jdbc.update("UPDATE app_user SET must_change_password=TRUE WHERE user_id=?", userId);
+            audit.write(actorId, "app_user", userId, "PASSWORD_CHANGE_REQUIRED_BY_ADMIN",
+                    new PasswordRequirementAudit(false), new PasswordRequirementAudit(true));
+        }
+        return new PasswordChangeRequirementResponse(userId, true);
+    }
+
+    @Transactional
+    public PasswordResetResponse resetPassword(long userId, String temporaryPassword, Authentication authentication) {
+        long actorId = authorizer.requireGlobal(authentication, "ADMINISTER");
+        if (actorId == userId) throw new BadRequest("Administrators cannot reset their own password.", "CANNOT_RESET_SELF");
+        AppUser user = users.findByIdForUpdate(userId).orElseThrow(() -> new NotFound("User", userId));
+        String beforeStatus = user.getAccountStatus();
+        if (!beforeStatus.equals("ACTIVE") && !beforeStatus.equals("LOCKED"))
+            throw new Conflict("Password reset is allowed only for ACTIVE or LOCKED accounts.", "USER_NOT_RESETTABLE");
+        passwordPolicy.validate(temporaryPassword);
+
+        boolean unlocked = beforeStatus.equals("LOCKED");
+        String afterStatus = "ACTIVE";
+        jdbc.update("UPDATE app_user SET password_hash=?,must_change_password=TRUE,failed_login_attempts=0," +
+                        "account_status='ACTIVE',locked_at=NULL WHERE user_id=?",
+                passwordEncoder.encode(temporaryPassword), userId);
+        audit.write(actorId, "app_user", userId, "PASSWORD_RESET_BY_ADMIN",
+                new PasswordResetAudit(beforeStatus, user.isMustChangePassword(), false),
+                new PasswordResetAudit(afterStatus, true, unlocked));
+        return new PasswordResetResponse(userId, true, afterStatus);
+    }
+
     boolean isActiveGlobalAdmin(long userId) {
         return jdbc.queryForObject("SELECT COUNT(*) FROM user_role_assignment a JOIN role r ON r.role_id=a.role_id " +
                 "WHERE a.user_id=? AND a.scope_type='GLOBAL' AND a.portfolio_id IS NULL AND a.matter_id IS NULL " +
@@ -147,6 +187,8 @@ public class UserAdminService {
     }
 
     private record StatusAudit(String accountStatus) { }
+    private record PasswordRequirementAudit(boolean mustChangePassword) { }
+    private record PasswordResetAudit(String accountStatus, boolean mustChangePassword, boolean unlocked) { }
     private record UnlockAudit(String accountStatus, int failedLoginAttempts, java.time.Instant lockedAt,
                                boolean mustChangePassword) { }
 }

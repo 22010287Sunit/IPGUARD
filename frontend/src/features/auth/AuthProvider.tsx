@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import axios from 'axios';
 import { authApi } from '../../api/authApi';
 import { isUnauthorized } from '../../api/apiErrors';
-import { markSessionAuthenticated, subscribeToSessionExpiry } from '../../api/apiClient';
+import { markSessionAuthenticated, subscribeToRequiredPasswordChange, subscribeToSessionExpiry } from '../../api/apiClient';
 import type { AuthUser, LoginCredentials } from '../../types/auth';
 
 type AuthStatus = 'loading' | 'authenticated' | 'unauthenticated' | 'error';
@@ -11,7 +11,8 @@ interface AuthContextValue {
   user: AuthUser | null;
   status: AuthStatus;
   refreshSession: () => Promise<void>;
-  login: (credentials: LoginCredentials) => Promise<void>;
+  login: (credentials: LoginCredentials) => Promise<AuthUser>;
+  completeRequiredPasswordChange: (newPassword: string) => Promise<AuthUser>;
   logout: () => Promise<void>;
 }
 
@@ -50,6 +51,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setStatus('unauthenticated');
   }), []);
 
+  useEffect(() => subscribeToRequiredPasswordChange(() => {
+    void refreshSession();
+  }), [refreshSession]);
+
   const login = useCallback(async (credentials: LoginCredentials) => {
     await authApi.login(credentials);
     markSessionAuthenticated();
@@ -57,6 +62,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     markSessionAuthenticated();
     setUser(currentUser);
     setStatus('authenticated');
+    return currentUser;
+  }, []);
+
+  const completeRequiredPasswordChange = useCallback(async (newPassword: string) => {
+    const updatedUser = await authApi.completeRequiredPasswordChange(newPassword);
+    markSessionAuthenticated();
+    setUser(updatedUser);
+    setStatus('authenticated');
+    return updatedUser;
   }, []);
 
   const logout = useCallback(async () => {
@@ -86,7 +100,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const value = useMemo(() => ({ user, status, refreshSession, login, logout }), [user, status, refreshSession, login, logout]);
+  const value = useMemo(() => ({ user, status, refreshSession, login, completeRequiredPasswordChange, logout }), [user, status, refreshSession, login, completeRequiredPasswordChange, logout]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
@@ -99,7 +113,15 @@ export function useAuth(): AuthContextValue {
 
 export function getLoginErrorMessage(error: unknown): string {
   if (axios.isAxiosError<{ error?: string }>(error)) {
-    return error.response?.data?.error ?? 'Sign in could not be completed. Please try again.';
+    const code = (error.response?.data as { code?: string } | undefined)?.code;
+    if (code === 'ACCOUNT_LOCKED') return 'This account is locked. Contact your administrator.';
+    if (code === 'INVALID_CREDENTIALS') {
+      const remaining = (error.response?.data as { attemptsRemaining?: unknown } | undefined)?.attemptsRemaining;
+      return typeof remaining === 'number'
+        ? `Invalid email or password. ${remaining} attempts remaining.`
+        : 'Invalid email or password.';
+    }
+    return 'Sign in could not be completed. Please try again.';
   }
   return error instanceof Error ? error.message : 'Sign in could not be completed. Please try again.';
 }

@@ -108,7 +108,7 @@ export const theme = createTheme({
     MuiButton: {
       styleOverrides: {
         root: ({ theme: currentTheme }) => ({
-          borderRadius: currentTheme.shape.borderRadius * 2,
+          borderRadius: Number(currentTheme.shape.borderRadius) * 2,
           minHeight: 40,
           '&.MuiButton-contained': {
             boxShadow: 'none',
@@ -137,7 +137,7 @@ export const theme = createTheme({
     MuiCard: {
       styleOverrides: {
         root: ({ theme: currentTheme }) => ({
-          borderRadius: currentTheme.shape.borderRadius * 3,
+          borderRadius: Number(currentTheme.shape.borderRadius) * 3,
           borderColor: currentTheme.palette.divider,
           boxShadow: currentTheme.shadows[1],
         }),
@@ -185,7 +185,7 @@ export const theme = createTheme({
     MuiOutlinedInput: {
       styleOverrides: {
         root: ({ theme: currentTheme }) => ({
-          borderRadius: currentTheme.shape.borderRadius * 2,
+          borderRadius: Number(currentTheme.shape.borderRadius) * 2,
           backgroundColor: currentTheme.palette.background.paper,
           '& .MuiOutlinedInput-notchedOutline': { borderColor: currentTheme.palette.divider },
           '&:hover .MuiOutlinedInput-notchedOutline': { borderColor: currentTheme.palette.text.secondary },
@@ -202,7 +202,7 @@ export const theme = createTheme({
       styleOverrides: {
         root: ({ theme: currentTheme }) => ({
           position: 'relative',
-          borderRadius: currentTheme.shape.borderRadius * 2,
+          borderRadius: Number(currentTheme.shape.borderRadius) * 2,
           color: currentTheme.palette.text.secondary,
           '&.Mui-selected': {
             color: currentTheme.palette.text.primary,
@@ -261,7 +261,7 @@ export const theme = createTheme({
         paper: ({ theme: currentTheme }) => ({
           backgroundColor: currentTheme.palette.background.paper,
           border: `1px solid ${currentTheme.palette.divider}`,
-          borderRadius: currentTheme.shape.borderRadius * 4,
+          borderRadius: Number(currentTheme.shape.borderRadius) * 4,
           boxShadow: currentTheme.shadows[2],
         }),
       },
@@ -269,7 +269,7 @@ export const theme = createTheme({
     MuiAlert: {
       styleOverrides: {
         root: ({ theme: currentTheme }) => ({
-          borderRadius: currentTheme.shape.borderRadius * 3,
+          borderRadius: Number(currentTheme.shape.borderRadius) * 3,
           '&.MuiAlert-standardInfo, &.MuiAlert-outlinedInfo': {
             color: currentTheme.palette.info.dark,
             backgroundColor: currentTheme.palette.info.light,

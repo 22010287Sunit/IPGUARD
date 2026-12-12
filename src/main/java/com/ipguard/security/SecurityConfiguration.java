@@ -38,8 +38,15 @@ public class SecurityConfiguration {
         csrf.setHeaderName("X-XSRF-TOKEN");
         http.authorizeHttpRequests(a -> a.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers("/api/auth/login").permitAll()
-                        .requestMatchers("/api/admin/**").access((authentication, context) ->
-                                new AuthorizationDecision(authorizer.hasGlobalPermission(authentication.get(), "ADMINISTER")))
+                        .requestMatchers("/api/admin/**").access((authentication, context) -> {
+                            var current = authentication.get();
+                            var state = context.getRequest().getAttribute(AccountAccessFilter.ACCOUNT_STATE_ATTRIBUTE);
+                            if (state instanceof AccountAccessFilter.AccountState accountState && accountState.mustChangePassword()) {
+                                    context.getRequest().setAttribute("IPGUARD_PASSWORD_CHANGE_REQUIRED", Boolean.TRUE);
+                                    return new AuthorizationDecision(false);
+                            }
+                            return new AuthorizationDecision(authorizer.hasGlobalPermission(current, "ADMINISTER"));
+                        })
                         .requestMatchers("/api/verify/status-observations/*/submit").authenticated()
                         .requestMatchers("/api/verify/protection-observations/*/submit").authenticated()
                         .anyRequest().authenticated())
@@ -55,11 +62,13 @@ public class SecurityConfiguration {
                             response.setStatus(HttpStatus.FORBIDDEN.value());
                             response.setContentType("application/problem+json");
                             var authentication = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
-                            boolean passwordChangeRequired = authentication != null && authentication.isAuthenticated()
+                            var state = request.getAttribute(AccountAccessFilter.ACCOUNT_STATE_ATTRIBUTE);
+                            boolean passwordChangeRequired = Boolean.TRUE.equals(request.getAttribute("IPGUARD_PASSWORD_CHANGE_REQUIRED"))
+                                    || state instanceof AccountAccessFilter.AccountState accountState && accountState.mustChangePassword()
+                                    || (state == null && authentication != null && authentication.isAuthenticated()
                                     && !"anonymousUser".equals(authentication.getName())
-                                    && Boolean.TRUE.equals(jdbc.queryForObject(
-                                    "SELECT must_change_password FROM app_user WHERE email=? AND account_status='ACTIVE'",
-                                    Boolean.class, authentication.getName()));
+                                    && Boolean.TRUE.equals(jdbc.query("SELECT must_change_password FROM app_user WHERE email=? AND account_status='ACTIVE'",
+                                    rs -> rs.next() && rs.getBoolean(1), authentication.getName())));
                             if (passwordChangeRequired) {
                                 response.setContentType("application/json");
                                 response.getWriter().write("{\"error\":\"PASSWORD_CHANGE_REQUIRED\",\"code\":\"PASSWORD_CHANGE_REQUIRED\"}");
@@ -72,7 +81,7 @@ public class SecurityConfiguration {
                 .requestCache(c -> c.disable())
                 .logout(l -> l.disable()).httpBasic(b -> b.disable()).formLogin(f -> f.disable());
         http.addFilterAfter(new CsrfCookieMaterializer(), org.springframework.security.web.csrf.CsrfFilter.class);
-        http.addFilterBefore(new AccountAccessFilter(jdbc), org.springframework.security.web.access.intercept.AuthorizationFilter.class);
+        http.addFilterAfter(new AccountAccessFilter(jdbc), org.springframework.security.web.context.SecurityContextHolderFilter.class);
         return http.build();
     }
 

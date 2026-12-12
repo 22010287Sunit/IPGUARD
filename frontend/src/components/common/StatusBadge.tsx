@@ -1,10 +1,10 @@
 import { Chip } from '@mui/material';
 import { CancelOutlined, CheckCircleOutline, HelpOutline, HourglassEmptyOutlined } from '@mui/icons-material';
-import type { ReactNode } from 'react';
+import type { ReactElement } from 'react';
 
 type BadgeColor = 'default' | 'primary' | 'success' | 'warning' | 'error' | 'info';
 
-const verificationStates: Record<string, { color: BadgeColor; icon: ReactNode }> = {
+const verificationStates: Record<string, { color: BadgeColor; icon: ReactElement }> = {
   UNVERIFIED: { color: 'warning', icon: <HelpOutline fontSize="small" /> },
   PENDING_REVIEW: { color: 'info', icon: <HourglassEmptyOutlined fontSize="small" /> },
   VERIFIED: { color: 'success', icon: <CheckCircleOutline fontSize="small" /> },

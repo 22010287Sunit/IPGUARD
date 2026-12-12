@@ -102,4 +102,6 @@ public class AppUser {
     public boolean isMustChangePassword() { return mustChangePassword; }
 
     public void setAccountStatus(String accountStatus) { this.accountStatus = accountStatus; }
+
+    public void setMustChangePassword(boolean mustChangePassword) { this.mustChangePassword = mustChangePassword; }
 }

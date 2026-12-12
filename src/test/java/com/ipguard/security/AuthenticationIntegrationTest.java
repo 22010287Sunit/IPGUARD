@@ -64,6 +64,34 @@ class AuthenticationIntegrationTest {
         assertThat(client.send(bad,HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(403);
     }
 
+    @Test @Order(2) void realHttpSessionEnforcesRequiredPasswordChangeOnProductApi() throws Exception {
+        String email = "required-http-" + java.util.UUID.randomUUID() + "@example.invalid";
+        String password = "RequiredHttpPassword#123";
+        jdbc.update("INSERT INTO app_user(email,password_hash,display_name,account_status,must_change_password) VALUES (?,?,?,'ACTIVE',TRUE)",
+                email, encoder.encode(password), "Required HTTP User");
+        HttpClient client = HttpClient.newHttpClient();
+        String base = "http://localhost:" + port;
+        HttpResponse<String> initial = client.send(HttpRequest.newBuilder(URI.create(base + "/api/auth/me")).GET().build(), HttpResponse.BodyHandlers.ofString());
+        assertThat(initial.statusCode()).isEqualTo(401);
+        String csrfCookie = initial.headers().allValues("Set-Cookie").stream()
+                .filter(value -> value.startsWith("XSRF-TOKEN="))
+                .findFirst().orElseThrow(() -> new AssertionError("GET response did not set XSRF-TOKEN; status=" +
+                        initial.statusCode() + ", headers=" + initial.headers().map()));
+        String csrf = csrfCookie.substring("XSRF-TOKEN=".length()).split(";", 2)[0];
+        String body = "{\"email\":\"" + email + "\",\"password\":\"" + password + "\"}";
+        HttpResponse<String> login = client.send(HttpRequest.newBuilder(URI.create(base + "/api/auth/login"))
+                .header("Content-Type", "application/json").header("Cookie", "XSRF-TOKEN=" + csrf)
+                .header("X-XSRF-TOKEN", csrf).POST(HttpRequest.BodyPublishers.ofString(body)).build(), HttpResponse.BodyHandlers.ofString());
+        assertThat(login.statusCode()).as(login.body()).isEqualTo(200);
+        assertThat(login.body()).contains("\"mustChangePassword\":true");
+        String sessionCookie = login.headers().allValues("Set-Cookie").stream().filter(v -> v.startsWith("JSESSIONID="))
+                .findFirst().orElseThrow(() -> new AssertionError("Successful login did not issue JSESSIONID: " + login.headers().map())).split(";", 2)[0];
+        HttpResponse<String> restricted = client.send(HttpRequest.newBuilder(URI.create(base + "/api/products"))
+                .header("Cookie", sessionCookie).GET().build(), HttpResponse.BodyHandlers.ofString());
+        assertThat(restricted.statusCode()).isEqualTo(403);
+        assertThat(restricted.body()).contains("\"error\":\"PASSWORD_CHANGE_REQUIRED\"", "\"code\":\"PASSWORD_CHANGE_REQUIRED\"");
+    }
+
     @Test void activeUserCanLoginAndMeReturnsRolesAndAudit() throws Exception {
         int loginSuccessesBefore=auditCount("LOGIN_SUCCESS");
         MvcResult result=mvc.perform(post("/api/auth/login").with(csrf()).contentType("application/json")
