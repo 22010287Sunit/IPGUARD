@@ -291,6 +291,7 @@ For each material fact or derived value, retain as applicable:
 
 - Source organization/system, reference/URL or document, and source type.
 - Date retrieved/observed, effective date, and date verified (these are distinct fields).
+- Protection Timeline observation selection has no `effective_date` column in `protection_observation`; order candidates by `observed_at` descending, then `recorded_at` descending, then `protection_observation_id` descending.
 - Person or process that entered, imported, verified, corrected, or superseded the value.
 - Verification state and reviewer notes; confidence vocabulary requires definition.
 - Prior values and relationship changes, including actor and timestamp.

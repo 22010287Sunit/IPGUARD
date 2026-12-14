@@ -15,6 +15,13 @@ import java.util.Optional;
 
 public interface ProtectionObservationRepository extends JpaRepository<ProtectionObservation, Long> {
     Page<ProtectionObservation> findByProtectionRecordId(Long protectionRecordId, Pageable pageable);
+    @Query("select observation from ProtectionObservation observation " +
+            "where observation.protectionRecordId = :recordId " +
+            "and not exists (select successor from ProtectionObservation successor " +
+            "where successor.supersedesObservationId = observation.protectionObservationId) " +
+            "order by observation.observedAt desc, observation.recordedAt desc, " +
+            "observation.protectionObservationId desc")
+    List<ProtectionObservation> findCurrentCandidates(@Param("recordId") Long recordId);
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select observation from ProtectionObservation observation " +
             "where observation.protectionObservationId = :id")

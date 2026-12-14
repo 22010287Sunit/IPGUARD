@@ -7,6 +7,7 @@ import jakarta.validation.constraints.Size;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
 
 public final class ProtectionApiModels {
     private ProtectionApiModels() { }
@@ -49,6 +50,10 @@ public final class ProtectionApiModels {
             Instant observedAt, Instant recordedAt, Long recordedByUserId, String recordedBy,
             String verificationState, Long verifiedByUserId, String verifiedBy, Instant verifiedAt,
             Long supersedesObservationId, String correctionReason, boolean superseded, Long supersededBy,
+            String disclaimer) { }
+
+    public record CurrentProtectionObservationResponse(ProtectionObservationResponse current,
+            List<ProtectionObservationResponse> competing, boolean conflict, boolean meetsThreshold,
             String disclaimer) { }
 
 }

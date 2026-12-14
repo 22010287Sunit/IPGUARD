@@ -4,11 +4,14 @@ import com.ipguard.domain.identity.AppUser;
 import com.ipguard.domain.protection.ProtectionObservation;
 import com.ipguard.protection.api.ProtectionApiMapper;
 import com.ipguard.protection.api.ProtectionApiModels.CreateProtectionObservationRequest;
+import com.ipguard.protection.api.ProtectionApiModels.CurrentProtectionObservationResponse;
 import com.ipguard.protection.api.ProtectionApiModels.ProtectionObservationResponse;
+import com.ipguard.product.api.AssociationDisclaimer;
 import com.ipguard.product.service.AuditEventWriter;
 import com.ipguard.product.service.GlobalPermissionAuthorizer;
 import com.ipguard.product.api.ProductApiModels.PageResponse;
 import com.ipguard.product.service.ProductApiExceptions.Conflict;
+import com.ipguard.product.service.ProductApiExceptions.BadRequest;
 import com.ipguard.product.service.ProductApiExceptions.NotFound;
 import com.ipguard.repository.identity.AppUserRepository;
 import com.ipguard.repository.patent.SourceReferenceRepository;
@@ -27,6 +30,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Collectors;
 
 @Service
@@ -91,6 +95,68 @@ public class ProtectionObservationService {
                         Sort.Order.desc("protectionObservationId"))));
         return new PageResponse<>(views(result.getContent()), result.getNumber(), result.getSize(),
                 result.getTotalElements(), result.getTotalPages());
+    }
+
+    @Transactional(readOnly = true)
+    public CurrentProtectionObservationResponse current(long recordId, String threshold,
+            Authentication authentication) {
+        authorizer.requireResource(authentication, "READ",
+                GlobalPermissionAuthorizer.ResourceType.PROTECTION_RECORD, recordId);
+        if (!records.existsById(recordId)) throw new NotFound("Protection record", recordId);
+
+        String normalizedThreshold = threshold == null ? "VERIFIED" : threshold.trim().toUpperCase(java.util.Locale.ROOT);
+        int thresholdRank = verificationRank(normalizedThreshold);
+        if (thresholdRank < 0) {
+            throw new BadRequest("threshold must be VERIFIED, PENDING_REVIEW, or UNVERIFIED.",
+                    "INVALID_VERIFICATION_THRESHOLD");
+        }
+
+        List<ProtectionObservation> candidates = observations.findCurrentCandidates(recordId);
+        if (candidates.isEmpty()) {
+            return new CurrentProtectionObservationResponse(null, List.of(), false, false,
+                    AssociationDisclaimer.TEXT);
+        }
+
+        List<ProtectionObservation> qualifying = candidates.stream()
+                .filter(candidate -> meetsThreshold(candidate.getVerificationState(), thresholdRank))
+                .toList();
+        if (qualifying.isEmpty()) {
+            ProtectionObservation fallback = candidates.getFirst();
+            return new CurrentProtectionObservationResponse(views(List.of(fallback)).getFirst(), List.of(),
+                    false, false, AssociationDisclaimer.TEXT);
+        }
+
+        ProtectionObservation selected = qualifying.getFirst();
+        List<ProtectionObservation> competingRows = qualifying.stream().skip(1)
+                .filter(candidate -> hasDifferentValue(selected, candidate)).toList();
+        List<ProtectionObservationResponse> qualifiedViews = views(qualifying);
+        List<ProtectionObservationResponse> competingViews = qualifiedViews.stream().skip(1)
+                .filter(candidate -> !Objects.equals(selected.getReportedStatus(), candidate.reportedStatus())
+                        || !Objects.equals(selected.getStartDate(), candidate.startDate())
+                        || !Objects.equals(selected.getEndDate(), candidate.endDate()))
+                .toList();
+        return new CurrentProtectionObservationResponse(qualifiedViews.getFirst(), competingViews,
+                !competingRows.isEmpty(), true, AssociationDisclaimer.TEXT);
+    }
+
+    private boolean hasDifferentValue(ProtectionObservation current, ProtectionObservation other) {
+        return !Objects.equals(current.getReportedStatus(), other.getReportedStatus())
+                || !Objects.equals(current.getStartDate(), other.getStartDate())
+                || !Objects.equals(current.getEndDate(), other.getEndDate());
+    }
+
+    private boolean meetsThreshold(String verificationState, int thresholdRank) {
+        int rank = verificationRank(verificationState);
+        return rank >= thresholdRank && rank >= 0;
+    }
+
+    private int verificationRank(String verificationState) {
+        return switch (verificationState) {
+            case "VERIFIED" -> 3;
+            case "PENDING_REVIEW" -> 2;
+            case "UNVERIFIED" -> 1;
+            default -> -1;
+        };
     }
 
     @Transactional(readOnly = true)

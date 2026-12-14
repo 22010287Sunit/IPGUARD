@@ -23,6 +23,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.time.Instant;
+import java.sql.Timestamp;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -33,6 +34,7 @@ import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -283,6 +285,164 @@ class ProtectionTimelineIntegrationTest {
                         .content(observationJson("Cross-record correction", null, null, null,
                                 otherRecordObservation, "Wrong record")))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("INVALID_OBSERVATION_CORRECTION"));
+    }
+
+    @Test
+    void currentObservationReturnsEmptyVerifiedAndSupersessionAwareResults() throws Exception {
+        UserSession manager = userWithRole("IP_MANAGER");
+        long recordId = createProtectionRecord(manager, "current-empty-" + UUID.randomUUID(), "Current empty");
+
+        mvc.perform(get("/api/protection-records/{recordId}/observations/current", recordId)
+                        .session(manager.session()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.current").value(nullValue()))
+                .andExpect(jsonPath("$.competing.length()").value(0))
+                .andExpect(jsonPath("$.conflict").value(false))
+                .andExpect(jsonPath("$.meetsThreshold").value(false))
+                .andExpect(jsonPath("$.disclaimer").value(DISCLAIMER));
+
+        long originalId = createObservation(manager, recordId, "ACTIVE", "2025-01-01", "2027-01-01",
+                null, null, null);
+        long correctionId = createObservation(manager, recordId, "ACTIVE", "2025-01-01", "2027-01-01",
+                null, originalId, "Correction supersedes original");
+        setObservationStateAndTimes(originalId, "VERIFIED", "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z");
+        setObservationStateAndTimes(correctionId, "VERIFIED", "2026-02-01T00:00:00Z", "2026-02-01T00:00:00Z");
+
+        mvc.perform(get("/api/protection-records/{recordId}/observations/current", recordId)
+                        .session(manager.session()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.current.id").value(correctionId))
+                .andExpect(jsonPath("$.current.verificationState").value("VERIFIED"))
+                .andExpect(jsonPath("$.current.disclaimer").value(DISCLAIMER))
+                .andExpect(jsonPath("$.competing.length()").value(0))
+                .andExpect(jsonPath("$.conflict").value(false))
+                .andExpect(jsonPath("$.meetsThreshold").value(true));
+    }
+
+    @Test
+    void currentObservationFlagsDifferentValuesButNotMatchingValues() throws Exception {
+        UserSession manager = userWithRole("IP_MANAGER");
+        long differentRecordId = createProtectionRecord(manager, "current-conflict-" + UUID.randomUUID(), "Conflict");
+        long olderId = createObservation(manager, differentRecordId, "ACTIVE", "2025-01-01", "2027-01-01",
+                null, null, null);
+        long newerId = createObservation(manager, differentRecordId, "EXPIRED", "2025-01-01", "2027-01-01",
+                null, null, null);
+        setObservationStateAndTimes(olderId, "VERIFIED", "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z");
+        setObservationStateAndTimes(newerId, "VERIFIED", "2026-02-01T00:00:00Z", "2026-02-01T00:00:00Z");
+
+        mvc.perform(get("/api/protection-records/{recordId}/observations/current", differentRecordId)
+                        .session(manager.session()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.current.id").value(newerId))
+                .andExpect(jsonPath("$.competing.length()").value(1))
+                .andExpect(jsonPath("$.competing[0].id").value(olderId))
+                .andExpect(jsonPath("$.conflict").value(true))
+                .andExpect(jsonPath("$.meetsThreshold").value(true));
+
+        long sameRecordId = createProtectionRecord(manager, "current-same-" + UUID.randomUUID(), "Same values");
+        long sameOlderId = createObservation(manager, sameRecordId, "ACTIVE", "2025-01-01", "2027-01-01",
+                null, null, null);
+        long sameNewerId = createObservation(manager, sameRecordId, "ACTIVE", "2025-01-01", "2027-01-01",
+                null, null, null);
+        setObservationStateAndTimes(sameOlderId, "VERIFIED", "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z");
+        setObservationStateAndTimes(sameNewerId, "VERIFIED", "2026-02-01T00:00:00Z", "2026-02-01T00:00:00Z");
+
+        mvc.perform(get("/api/protection-records/{recordId}/observations/current", sameRecordId)
+                        .session(manager.session()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.current.id").value(sameNewerId))
+                .andExpect(jsonPath("$.competing.length()").value(0))
+                .andExpect(jsonPath("$.conflict").value(false))
+                .andExpect(jsonPath("$.meetsThreshold").value(true));
+    }
+
+    @Test
+    void currentObservationAppliesThresholdFallbackAndExcludesRejectedFromQualification() throws Exception {
+        UserSession manager = userWithRole("IP_MANAGER");
+        long thresholdRecordId = createProtectionRecord(manager, "current-threshold-" + UUID.randomUUID(), "Threshold");
+        long verifiedId = createObservation(manager, thresholdRecordId, "VERIFIED_VALUE", null, null,
+                null, null, null);
+        long pendingId = createObservation(manager, thresholdRecordId, "PENDING_VALUE", null, null,
+                null, null, null);
+        long rejectedId = createObservation(manager, thresholdRecordId, "REJECTED_VALUE", null, null,
+                null, null, null);
+        setObservationStateAndTimes(verifiedId, "VERIFIED", "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z");
+        setObservationStateAndTimes(pendingId, "PENDING_REVIEW", "2026-03-01T00:00:00Z", "2026-03-01T00:00:00Z");
+        setObservationStateAndTimes(rejectedId, "REJECTED", "2026-04-01T00:00:00Z", "2026-04-01T00:00:00Z");
+
+        mvc.perform(get("/api/protection-records/{recordId}/observations/current", thresholdRecordId)
+                        .session(manager.session()).param("threshold", "PENDING_REVIEW"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.current.id").value(pendingId))
+                .andExpect(jsonPath("$.current.verificationState").value("PENDING_REVIEW"))
+                .andExpect(jsonPath("$.competing.length()").value(1))
+                .andExpect(jsonPath("$.competing[0].id").value(verifiedId))
+                .andExpect(jsonPath("$.conflict").value(true))
+                .andExpect(jsonPath("$.meetsThreshold").value(true));
+
+        long fallbackRecordId = createProtectionRecord(manager, "current-fallback-" + UUID.randomUUID(), "Fallback");
+        long fallbackOlderId = createObservation(manager, fallbackRecordId, "OLDER", null, null,
+                null, null, null);
+        long fallbackNewerId = createObservation(manager, fallbackRecordId, "NEWER", null, null,
+                null, null, null);
+        setObservationStateAndTimes(fallbackOlderId, "UNVERIFIED", "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z");
+        setObservationStateAndTimes(fallbackNewerId, "UNVERIFIED", "2026-02-01T00:00:00Z", "2026-02-01T00:00:00Z");
+
+        mvc.perform(get("/api/protection-records/{recordId}/observations/current", fallbackRecordId)
+                        .session(manager.session()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.current.id").value(fallbackNewerId))
+                .andExpect(jsonPath("$.current.verificationState").value("UNVERIFIED"))
+                .andExpect(jsonPath("$.competing.length()").value(0))
+                .andExpect(jsonPath("$.conflict").value(false))
+                .andExpect(jsonPath("$.meetsThreshold").value(false));
+
+        long rejectedRecordId = createProtectionRecord(manager, "current-rejected-" + UUID.randomUUID(), "Rejected");
+        long verifiedNotNewestId = createObservation(manager, rejectedRecordId, "VERIFIED", null, null,
+                null, null, null);
+        createObservation(manager, rejectedRecordId, "REJECTED", null, null, null, null, null);
+        setObservationStateAndTimes(verifiedNotNewestId, "VERIFIED", "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z");
+        mvc.perform(get("/api/protection-records/{recordId}/observations/current", rejectedRecordId)
+                        .session(manager.session()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.current.id").value(verifiedNotNewestId))
+                .andExpect(jsonPath("$.current.verificationState").value("VERIFIED"))
+                .andExpect(jsonPath("$.meetsThreshold").value(true));
+    }
+
+    @Test
+    void currentObservationUsesAllThreeOrderingKeysAndEnforcesRecordReadScope() throws Exception {
+        UserSession admin = userWithRole("IP_MANAGER");
+        long recordId = createProtectionRecord(admin, "current-order-" + UUID.randomUUID(), "Ordering");
+        long observedTieOlderRecordedId = createObservation(admin, recordId, "OBSERVED_TIE_OLDER_RECORDED", null, null,
+                null, null, null);
+        long recordedTieLowerId = createObservation(admin, recordId, "RECORDED_TIE_LOWER_ID", null, null,
+                null, null, null);
+        long recordedTieHigherId = createObservation(admin, recordId, "RECORDED_TIE_HIGHER_ID", null, null,
+                null, null, null);
+        long newestObservedId = createObservation(admin, recordId, "NEWEST_OBSERVED", null, null,
+                null, null, null);
+        setObservationStateAndTimes(observedTieOlderRecordedId, "VERIFIED", "2026-06-01T00:00:00Z", "2026-05-01T00:00:00Z");
+        setObservationStateAndTimes(recordedTieLowerId, "VERIFIED", "2026-06-01T00:00:00Z", "2026-05-02T00:00:00Z");
+        setObservationStateAndTimes(recordedTieHigherId, "VERIFIED", "2026-06-01T00:00:00Z", "2026-05-02T00:00:00Z");
+        setObservationStateAndTimes(newestObservedId, "VERIFIED", "2026-07-01T00:00:00Z", "2026-04-01T00:00:00Z");
+
+        mvc.perform(get("/api/protection-records/{recordId}/observations/current", recordId)
+                        .session(admin.session()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.current.id").value(newestObservedId))
+                .andExpect(jsonPath("$.competing[0].id").value(recordedTieHigherId))
+                .andExpect(jsonPath("$.competing[1].id").value(recordedTieLowerId))
+                .andExpect(jsonPath("$.competing[2].id").value(observedTieOlderRecordedId))
+                .andExpect(jsonPath("$.conflict").value(true));
+
+        long productId = createProduct(admin);
+        long otherProductId = createProduct(admin);
+        long portfolioId = createPortfolioFor(productId, admin.id());
+        long protectedRecordId = createProtectionRecord(admin, "current-scoped-" + UUID.randomUUID(), "Scoped");
+        createAssociation(admin, protectedRecordId, otherProductId, null, "SAME_PRODUCT", "CONFIRMED");
+        UserSession scopedUser = userWithPortfolioRole("IP_ANALYST", portfolioId, admin.id());
+        mvc.perform(get("/api/protection-records/{recordId}/observations/current", protectedRecordId)
+                        .session(scopedUser.session()))
+                .andExpect(status().isForbidden());
+    }
+
+    private void setObservationStateAndTimes(long observationId, String state, String observedAt, String recordedAt) {
+        jdbc.update("UPDATE protection_observation SET verification_state=?,observed_at=?,recorded_at=? " +
+                        "WHERE protection_observation_id=?",
+                state, Timestamp.from(Instant.parse(observedAt)), Timestamp.from(Instant.parse(recordedAt)), observationId);
     }
 
     @Test

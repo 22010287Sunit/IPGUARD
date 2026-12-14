@@ -10,7 +10,7 @@
 - Patent expiry/term, regulatory exclusivity, and other protections are distinct records. Product links are operational associations, never proof of coverage.
 - Historical observations are append-only. A correction inserts a new row with `supersedes_observation_id`; old observations are not overwritten or deleted.
 - Verification states: `UNVERIFIED`, `PENDING_REVIEW`, `VERIFIED`, `REJECTED`. Default staleness is configurable, initially 90 days; it is not a legal rule or hard-coded interval.
-- Current observation rule: among rows not superseded by another row, select the newest row whose verification state meets the screen's threshold (default `VERIFIED`). Sort by `observed_at` descending, then `effective_date` descending with NULL last, then `recorded_at` descending, then primary key descending. Return all unresolved competing current observations and flag a conflict; never silently choose between conflicting values. If no row meets threshold, show the newest current row as unverified/pending.
+- Current observation rule: among rows not superseded by another row, select the newest row whose verification state meets the screen's threshold (default `VERIFIED`). Sort by `observed_at` descending, then `effective_date` descending with NULL last, then `recorded_at` descending, then primary key descending. Return all unresolved competing current observations and flag a conflict; never silently choose between conflicting values. If no row meets threshold, show the newest current row as unverified/pending. Protection observations have no `effective_date` column, so order them by `observed_at` descending, then `recorded_at` descending, then `protection_observation_id` descending.
 - Role keys are fixed and seeded: `ADMIN`, `IP_MANAGER`, `IP_ANALYST`, `LEGAL_REVIEWER`, `COUNSEL`, `EXEC_VIEWER`. Role grants are additive; there is no deny rule. Counsel grants are matter-scoped and revocable.
 - Identity uses local email/password accounts (BCrypt hash) for v1. Nullable `identity_issuer` and `identity_subject` allow later OIDC linking. No cross-customer identity service.
 - Patent identity key: `(jurisdiction_id, normalized_identifier, record_kind)`. Duplicate candidates, corrections, transfers, and reissues are flagged for human review; v1 never auto-merges. Corrected identifiers retain their history in audit events.
@@ -141,7 +141,7 @@ Unless stated otherwise, all PKs are `BIGINT NOT NULL AUTO_INCREMENT`; all FKs a
 
 | Table | Columns, constraints, and indexes |
 |---|---|
-| `app_user` | PK `user_id`; `email VARCHAR(320) NOT NULL`, `password_hash VARCHAR(255) NOT NULL`, `display_name VARCHAR(200) NOT NULL`, `account_status VARCHAR(20) NOT NULL`, nullable `identity_issuer VARCHAR(255)`, `identity_subject VARCHAR(255)`, `created_at`, `updated_at`, nullable `last_login_at`; UNIQUE(email), UNIQUE(identity_issuer,identity_subject); CHECK account status in `ACTIVE`,`DISABLED`,`INVITED`; index(account_status). |
+| `app_user` | PK `user_id`; `email VARCHAR(320) NOT NULL`, `password_hash VARCHAR(255) NOT NULL`, `display_name VARCHAR(200) NOT NULL`, `account_status VARCHAR(20) NOT NULL`, `failed_login_attempts INT NOT NULL DEFAULT 0`, `locked_at TIMESTAMP(6) NULL`, `must_change_password BOOLEAN NOT NULL DEFAULT FALSE`, nullable `identity_issuer VARCHAR(255)`, `identity_subject VARCHAR(255)`, `created_at`, `updated_at`, nullable `last_login_at`; UNIQUE(email), UNIQUE(identity_issuer,identity_subject); CHECK account status in `ACTIVE`,`DISABLED`,`LOCKED`; index(account_status). |
 | `role` | PK `role_id`; `role_key VARCHAR(40) NOT NULL`, `display_name VARCHAR(100) NOT NULL`, `description VARCHAR(500) NOT NULL`; UNIQUE(role_key). Seed the six fixed role keys in §4. |
 | `permission` | PK `permission_id`; `permission_key VARCHAR(40) NOT NULL`, `description VARCHAR(300) NOT NULL`; UNIQUE(permission_key). Seed `READ`,`CREATE_EDIT`,`VERIFY`,`APPROVE`,`EXPORT`,`ADMINISTER`. |
 | `role_permission` | Composite PK/FKs (`role_id`,`permission_id`), both NOT NULL; `ON DELETE CASCADE`; extra index(`permission_id`) for reverse lookup. |
@@ -298,5 +298,6 @@ No unresolved structural decision prevents writing the first Flyway migration. T
 - Replaced OIDC-only/no-password identity with BCrypt local accounts and nullable OIDC subject fields, as required for a working certificate MVP login.
 - Replaced four roles/customization TBD with six fixed seeded roles and the explicit permission matrix.
 - Replaced multiple internal matter owners with one required owner FK plus participants.
+- Added account lockout and forced password change in V4/V5; `INVITED` was removed from `app_user.account_status`.
 - Replaced object storage with configurable local filesystem paths and SHA-256 immutable version metadata.
 - Remaining risks are legal vocabulary validation, chosen source availability/licensing, and operational security policy; none requires changing the structural model before migration.
