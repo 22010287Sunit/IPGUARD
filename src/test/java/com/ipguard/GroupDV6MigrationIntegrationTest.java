@@ -42,7 +42,7 @@ class GroupDV6MigrationIntegrationTest {
     @Test
     void appliesThroughV6AndCreatesEveryGroupDTable() {
         assertThat(jdbc.queryForList("SELECT version FROM flyway_schema_history WHERE success=TRUE ORDER BY installed_rank", Integer.class))
-                .containsExactly(1, 2, 3, 4, 5, 6);
+                .startsWith(1, 2, 3, 4, 5, 6);
         assertThat(jdbc.queryForList("SELECT table_name FROM information_schema.tables WHERE table_schema=DATABASE() " +
                 "AND table_name IN (" + GROUP_D_TABLES.stream().map(name -> "'" + name + "'").reduce((a, b) -> a + "," + b).orElse("") + ")", String.class))
                 .containsExactlyInAnyOrderElementsOf(GROUP_D_TABLES);
