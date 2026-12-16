@@ -280,6 +280,8 @@ The following are initial requirements; numerical service levels and retention v
 - Apply role-based permissions with additional scope by portfolio, matter, document, and potentially jurisdiction.
 - Enforce authorization in backend services and APIs, not only in the frontend.
 - Restrict counsel accounts to explicitly assigned matters and permitted documents; support timely revocation.
+- Matter access is the union of an applicable global grant, an active grant for that matter, and a portfolio grant when the matter is linked through `matter_product` or `matter_patent` to that portfolio. Matter owners and participant rows do not grant access by themselves.
+- Detail or mutation requests for inaccessible or nonexistent protected records return the same forbidden response and write an `ACCESS_DENIED` audit event with the requested target, actor, and reason. List queries filter inaccessible records in the database.
 - Separate administrative configuration from legal review and approval authority.
 - Use local BCrypt accounts and Spring Security in v1; OIDC linking fields are reserved. MFA and external identity providers are later decisions.
 - Log access grants, revocations, denied access events, exports, approvals, and material changes according to policy.

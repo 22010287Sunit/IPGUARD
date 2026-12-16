@@ -26,6 +26,7 @@ import java.util.stream.Collectors;
 public class RoleAssignmentAdminService {
     private static final Set<String> PORTFOLIO_ROLES = Set.of("IP_MANAGER", "IP_ANALYST", "LEGAL_REVIEWER", "EXEC_VIEWER");
     private static final Set<String> GLOBAL_ROLES = Set.of("IP_MANAGER", "LEGAL_REVIEWER", "EXEC_VIEWER", "ADMIN");
+    private static final Set<String> MATTER_ROLES = Set.of("COUNSEL", "IP_MANAGER", "LEGAL_REVIEWER", "IP_ANALYST");
 
     private final JdbcTemplate jdbc;
     private final GlobalPermissionAuthorizer authorizer;
@@ -47,19 +48,33 @@ public class RoleAssignmentAdminService {
         if (targetEmail == null) throw new NotFound("Active user", userId);
 
         String roleKey = request.roleKey().trim().toUpperCase(java.util.Locale.ROOT);
+        if (request.matterId() != null && request.scopeType() != null && !request.scopeType().isBlank() &&
+                !request.scopeType().trim().equalsIgnoreCase("MATTER"))
+            throw new BadRequest("matterId requires MATTER scope.", "INVALID_ROLE_SCOPE");
         // Preserve the existing API contract: portfolioId determines portfolio scope.
         // Global assignments have no portfolioId and must explicitly request GLOBAL scope.
-        String scopeType = request.portfolioId() != null
-                ? "PORTFOLIO"
-                : request.scopeType().trim().toUpperCase(java.util.Locale.ROOT);
-        boolean allowed = scopeType.equals("GLOBAL") ? GLOBAL_ROLES.contains(roleKey)
-                : scopeType.equals("PORTFOLIO") && PORTFOLIO_ROLES.contains(roleKey);
+        String scopeType = request.matterId() != null ? "MATTER" : request.portfolioId() != null
+                ? "PORTFOLIO" : request.scopeType().trim().toUpperCase(java.util.Locale.ROOT);
+        boolean allowed = switch (scopeType) {
+            case "GLOBAL" -> GLOBAL_ROLES.contains(roleKey);
+            case "PORTFOLIO" -> PORTFOLIO_ROLES.contains(roleKey);
+            case "MATTER" -> MATTER_ROLES.contains(roleKey);
+            default -> false;
+        };
         if (roleKey.equals("ADMIN") && !scopeType.equals("GLOBAL")) allowed = false;
         if (!allowed) throw new BadRequest("The requested role and scope combination is not assignable.", "ROLE_NOT_ASSIGNABLE");
+        if (request.matterId() != null && request.portfolioId() != null)
+            throw new BadRequest("Matter-scoped assignments cannot specify portfolioId.", "INVALID_ROLE_SCOPE");
+        if (request.matterId() != null && !scopeType.equals("MATTER"))
+            throw new BadRequest("Only matter-scoped assignments may specify matterId.", "INVALID_ROLE_SCOPE");
+        if (scopeType.equals("MATTER") && request.matterId() == null)
+            throw new BadRequest("Matter-scoped assignments require matterId.", "INVALID_ROLE_SCOPE");
         if (request.portfolioId() != null && !scopeType.equals("PORTFOLIO"))
             throw new BadRequest("Only portfolio-scoped assignments may specify portfolioId.", "INVALID_ROLE_SCOPE");
         if (scopeType.equals("PORTFOLIO") && request.portfolioId() == null)
             throw new BadRequest("Portfolio-scoped assignments require portfolioId.", "INVALID_ROLE_SCOPE");
+        if (scopeType.equals("GLOBAL") && (request.portfolioId() != null || request.matterId() != null))
+            throw new BadRequest("Global assignments cannot specify a scoped record ID.", "INVALID_ROLE_SCOPE");
         Long roleId = jdbc.query("SELECT role_id FROM role WHERE role_key=?", rs -> rs.next() ? rs.getLong(1) : null, roleKey);
         if (roleId == null) throw new NotFound("Role", roleKey);
 
@@ -81,6 +96,8 @@ public class RoleAssignmentAdminService {
             if (activePortfolio == null) throw new NotFound("Portfolio", request.portfolioId());
             if (!activePortfolio) throw new BadRequest("Role assignments require an active portfolio.", "INVALID_PORTFOLIO");
         }
+        if (scopeType.equals("MATTER") && jdbc.queryForObject("SELECT COUNT(*) FROM legal_matter WHERE matter_id=?",
+                Integer.class, request.matterId()) == 0) throw new NotFound("Legal matter", request.matterId());
         if (request.expiresAt() != null && !request.expiresAt().isAfter(Instant.now())) {
             throw new BadRequest("expiresAt must be in the future.", "INVALID_ASSIGNMENT_EXPIRY");
         }
@@ -89,15 +106,17 @@ public class RoleAssignmentAdminService {
         jdbc.update(connection -> {
             PreparedStatement statement = connection.prepareStatement("INSERT INTO user_role_assignment " +
                     "(user_id,role_id,portfolio_id,matter_id,scope_type,expires_at,granted_by_user_id) " +
-                    "VALUES (?,?,?,NULL,?,?,?)", Statement.RETURN_GENERATED_KEYS);
+                    "VALUES (?,?,?,?,?,?,?)", Statement.RETURN_GENERATED_KEYS);
             statement.setLong(1, userId);
             statement.setLong(2, roleId);
             if (request.portfolioId() == null) statement.setNull(3, java.sql.Types.BIGINT);
             else statement.setLong(3, request.portfolioId());
-            statement.setString(4, scopeType);
-            if (request.expiresAt() == null) statement.setTimestamp(5, null);
-            else statement.setTimestamp(5, Timestamp.from(request.expiresAt()), utcCalendar());
-            statement.setLong(6, actorId);
+            if (request.matterId() == null) statement.setNull(4, java.sql.Types.BIGINT);
+            else statement.setLong(4, request.matterId());
+            statement.setString(5, scopeType);
+            if (request.expiresAt() == null) statement.setTimestamp(6, null);
+            else statement.setTimestamp(6, Timestamp.from(request.expiresAt()), utcCalendar());
+            statement.setLong(7, actorId);
             return statement;
         }, key);
         long assignmentId = key.getKey().longValue();

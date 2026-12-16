@@ -40,4 +40,22 @@ public class AuthorizationDenialAudit {
             throw new IllegalStateException("Could not serialize authorization denial audit.", exception);
         }
     }
+
+    /** Logs a protected resource denial in its own transaction, including missing IDs. */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void writeAccessDenied(Long actorUserId, String actorEmail, String entityType,
+                                  long entityId, String reason) {
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("actorUserId", actorUserId);
+        details.put("actorEmail", actorEmail);
+        details.put("reason", reason);
+        try {
+            jdbc.update("INSERT INTO audit_event " +
+                            "(actor_user_id,entity_type,entity_id,action,occurred_at,after_json,reason) " +
+                            "VALUES (?,?,?,'ACCESS_DENIED',UTC_TIMESTAMP(6),CAST(? AS JSON),?)",
+                    actorUserId, entityType, entityId, objectMapper.writeValueAsString(details), reason);
+        } catch (JsonProcessingException exception) {
+            throw new IllegalStateException("Could not serialize access denial audit.", exception);
+        }
+    }
 }

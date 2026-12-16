@@ -12,6 +12,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import java.net.URI;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -44,7 +45,11 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler(Forbidden.class)
     ResponseEntity<ProblemDetail> forbidden(Forbidden exception) {
-        return problem(HttpStatus.FORBIDDEN, exception.getMessage(), "FORBIDDEN");
+        ResponseEntity<ProblemDetail> response = problem(HttpStatus.FORBIDDEN, exception.getMessage(), "FORBIDDEN");
+        // Do not echo the requested resource path in forbidden responses. This keeps
+        // inaccessible and nonexistent IDs indistinguishable in the response body.
+        response.getBody().setInstance(URI.create("/api/protected-resource"));
+        return response;
     }
 
     @ExceptionHandler(DataIntegrityViolationException.class)

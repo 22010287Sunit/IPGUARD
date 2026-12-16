@@ -13,9 +13,10 @@ public final class RoleAssignmentModels {
             @NotBlank @Size(max = 40) String roleKey,
             String scopeType,
             Long portfolioId,
+            Long matterId,
             @Future Instant expiresAt) {
         public CreateRoleAssignmentRequest {
-            if (scopeType == null || scopeType.isBlank()) scopeType = "PORTFOLIO";
+            if (scopeType == null || scopeType.isBlank()) scopeType = matterId != null ? "MATTER" : "PORTFOLIO";
         }
     }
 
