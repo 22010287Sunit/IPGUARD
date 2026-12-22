@@ -2,6 +2,7 @@ package com.ipguard.admin;
 
 import com.ipguard.admin.RoleAssignmentModels.CreateRoleAssignmentRequest;
 import com.ipguard.admin.RoleAssignmentModels.RoleAssignmentResponse;
+import com.ipguard.admin.RoleAssignmentModels.RoleAssignmentOptionsResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Positive;
 import org.springframework.http.ResponseEntity;
@@ -19,6 +20,11 @@ public class RoleAssignmentAdminController {
         this.assignments = assignments;
     }
 
+    @GetMapping("/role-assignment-options")
+    public RoleAssignmentOptionsResponse options(Authentication authentication) {
+        return assignments.grantableRoles(authentication);
+    }
+
     @PostMapping("/users/{userId}/role-assignments")
     public ResponseEntity<RoleAssignmentResponse> create(@PathVariable @Positive long userId,
             @Valid @RequestBody CreateRoleAssignmentRequest request, Authentication authentication) {
@@ -29,7 +35,8 @@ public class RoleAssignmentAdminController {
 
     @DeleteMapping("/role-assignments/{assignmentId}")
     public ResponseEntity<Void> revoke(@PathVariable @Positive long assignmentId, Authentication authentication) {
-        assignments.revoke(assignmentId, authentication);
+        long targetUserId = assignments.targetUserId(assignmentId);
+        assignments.revoke(targetUserId, assignmentId, authentication);
         return ResponseEntity.noContent().build();
     }
 }

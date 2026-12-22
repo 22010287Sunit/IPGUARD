@@ -5,6 +5,8 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
 import java.time.Instant;
+import java.util.List;
+import java.util.Map;
 
 public final class RoleAssignmentModels {
     private RoleAssignmentModels() { }
@@ -23,4 +25,6 @@ public final class RoleAssignmentModels {
     public record RoleAssignmentResponse(long assignmentId, long targetUserId, String targetUserEmail,
             String roleKey, String scopeType, Long portfolioId, Long matterId, Instant expiresAt,
             long grantedByUserId, Instant grantedAt) { }
+
+    public record RoleAssignmentOptionsResponse(Map<String, List<String>> grantableRolesByScope) { }
 }

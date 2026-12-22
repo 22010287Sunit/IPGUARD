@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Alert, Box, Button, Chip, FormControl, InputLabel, MenuItem, Select, Stack, TextField, Typography } from '@mui/material';
-import { useAdminUserMutations } from '../hooks/useAdminUsers';
+import { useAdminUserMutations, useRoleAssignmentOptions } from '../hooks/useAdminUsers';
 import type { AdminUser, RoleScope, UserRoleAssignment } from '../types';
 import { apiErrorMessageForCode, getApiErrorCode, getApiErrorMessage } from '../../../api/apiErrors';
 import { ConfirmationDialog } from '../../../components/common/ConfirmationDialog';
@@ -13,13 +13,9 @@ interface ManageRolesDialogProps {
   onChanged: (message: string) => void;
 }
 
-const roleOptions: Record<RoleScope, string[]> = {
-  GLOBAL: ['IP_MANAGER', 'LEGAL_REVIEWER', 'EXEC_VIEWER', 'ADMIN'],
-  PORTFOLIO: ['IP_MANAGER', 'IP_ANALYST', 'LEGAL_REVIEWER', 'EXEC_VIEWER'],
-};
-
 function assignmentScope(assignment: UserRoleAssignment): string {
   if (assignment.scopeType === 'GLOBAL') return 'Global';
+  if (assignment.scopeType === 'MATTER') return `Matter ${assignment.matterId ?? '—'}`;
   return `Portfolio ${assignment.portfolioId ?? '—'}`;
 }
 
@@ -32,17 +28,22 @@ function formatDate(value: string | null): string {
 export function ManageRolesDialog({ open, user, onClose, onChanged }: ManageRolesDialogProps) {
   const [scopeType, setScopeType] = useState<RoleScope>('GLOBAL');
   const [roleKey, setRoleKey] = useState('IP_MANAGER');
-  const [portfolioId, setPortfolioId] = useState('');
+  const [scopeResourceId, setScopeResourceId] = useState('');
   const [expiresAt, setExpiresAt] = useState('');
   const [error, setError] = useState('');
   const [assignmentToRevoke, setAssignmentToRevoke] = useState<UserRoleAssignment | null>(null);
+  const grantInFlight = useRef(false);
   const mutations = useAdminUserMutations();
+  const roleOptionsQuery = useRoleAssignmentOptions(open);
   const roleAssignments = user?.roleAssignments ?? [];
+  const roleOptions = roleOptionsQuery.data?.grantableRolesByScope ?? {};
+  const availableScopes = (Object.keys(roleOptions) as RoleScope[]).filter((scope) => (roleOptions[scope]?.length ?? 0) > 0);
+  const allowedRoles = roleOptions[scopeType] ?? [];
 
   function resetForm() {
     setScopeType('GLOBAL');
     setRoleKey('IP_MANAGER');
-    setPortfolioId('');
+    setScopeResourceId('');
     setExpiresAt('');
     setError('');
     setAssignmentToRevoke(null);
@@ -55,21 +56,32 @@ export function ManageRolesDialog({ open, user, onClose, onChanged }: ManageRole
   }
 
   async function grantRole() {
+    if (grantInFlight.current) return;
+    grantInFlight.current = true;
     setError('');
-    if (!user) return;
-    const parsedPortfolioId = Number(portfolioId);
-    if (scopeType === 'PORTFOLIO' && (!Number.isSafeInteger(parsedPortfolioId) || parsedPortfolioId <= 0)) {
-      setError('Enter a valid numeric Portfolio ID.');
-      return;
-    }
-
     try {
+      if (!user) return;
+      if (roleOptionsQuery.isError || allowedRoles.length === 0 || !allowedRoles.includes(roleKey)) {
+        setError('No grantable role is available for the selected scope. Refresh and try again.');
+        return;
+      }
+      const parsedPortfolioId = Number(scopeResourceId);
+      const parsedMatterId = Number(scopeResourceId);
+      if (scopeType === 'PORTFOLIO' && (!Number.isSafeInteger(parsedPortfolioId) || parsedPortfolioId <= 0)) {
+        setError('Enter a valid numeric Portfolio ID.');
+        return;
+      }
+      if (scopeType === 'MATTER' && (!Number.isSafeInteger(parsedMatterId) || parsedMatterId <= 0)) {
+        setError('Enter a valid numeric Matter ID.');
+        return;
+      }
       await mutations.createRoleAssignment.mutateAsync({
         userId: user.userId,
         request: {
           roleKey,
           scopeType,
           ...(scopeType === 'PORTFOLIO' ? { portfolioId: parsedPortfolioId } : {}),
+          ...(scopeType === 'MATTER' ? { matterId: parsedMatterId } : {}),
           ...(expiresAt ? { expiresAt: new Date(expiresAt).toISOString() } : {}),
         },
       });
@@ -78,6 +90,8 @@ export function ManageRolesDialog({ open, user, onClose, onChanged }: ManageRole
       onClose();
     } catch (requestError) {
       setError(getApiErrorMessage(requestError));
+    } finally {
+      grantInFlight.current = false;
     }
   }
 
@@ -97,13 +111,13 @@ export function ManageRolesDialog({ open, user, onClose, onChanged }: ManageRole
     }
   }
 
-  const allowedRoles = roleOptions[scopeType];
-
   return (
     <>
-      <FormDialog open={open} title={`Manage roles${user ? ` · ${user.displayName}` : ''}`} submitLabel="Grant role" onClose={close} onSubmit={() => void grantRole()} busy={mutations.createRoleAssignment.isPending || mutations.revokeRoleAssignment.isPending}>
+      <FormDialog open={open} title={`Manage roles${user ? ` · ${user.displayName}` : ''}`} submitLabel="Grant role" onClose={close} onSubmit={() => void grantRole()} busy={roleOptionsQuery.isLoading || mutations.createRoleAssignment.isPending || mutations.revokeRoleAssignment.isPending}>
         <Stack spacing={2.25}>
           {error && <Alert severity="error" role="alert">{error}</Alert>}
+          {roleOptionsQuery.isError && <Alert severity="error" role="alert">Could not load the roles you are authorized to grant.</Alert>}
+          {roleOptionsQuery.isLoading && <Typography variant="body2" color="text.secondary">Loading grantable roles…</Typography>}
           <Typography variant="subtitle2">Current assignments</Typography>
           {roleAssignments.length === 0 ? (
             <Typography variant="body2" color="text.secondary">No role assignments for this user.</Typography>
@@ -133,11 +147,11 @@ export function ManageRolesDialog({ open, user, onClose, onChanged }: ManageRole
               onChange={(event) => {
                 const nextScope = event.target.value as RoleScope;
                 setScopeType(nextScope);
-                if (!roleOptions[nextScope].includes(roleKey)) setRoleKey(roleOptions[nextScope][0]);
+                const nextRoles = roleOptions[nextScope] ?? [];
+                if (!nextRoles.includes(roleKey)) setRoleKey(nextRoles[0] ?? '');
               }}
             >
-              <MenuItem value="GLOBAL">Global</MenuItem>
-              <MenuItem value="PORTFOLIO">Portfolio</MenuItem>
+              {availableScopes.map((scope) => <MenuItem key={scope} value={scope}>{scope === 'GLOBAL' ? 'Global' : scope === 'MATTER' ? 'Matter' : 'Portfolio'}</MenuItem>)}
             </Select>
           </FormControl>
           <FormControl fullWidth size="small">
@@ -146,7 +160,8 @@ export function ManageRolesDialog({ open, user, onClose, onChanged }: ManageRole
               {allowedRoles.map((role) => <MenuItem key={role} value={role}>{role}</MenuItem>)}
             </Select>
           </FormControl>
-          {scopeType === 'PORTFOLIO' && <TextField label="Portfolio ID" type="number" size="small" value={portfolioId} onChange={(event) => setPortfolioId(event.target.value)} inputProps={{ min: 1, step: 1 }} required fullWidth />}
+          {scopeType === 'PORTFOLIO' && <TextField label="Portfolio ID" type="number" size="small" value={scopeResourceId} onChange={(event) => setScopeResourceId(event.target.value)} inputProps={{ min: 1, step: 1 }} required fullWidth />}
+          {scopeType === 'MATTER' && <TextField label="Matter ID" type="number" size="small" value={scopeResourceId} onChange={(event) => setScopeResourceId(event.target.value)} inputProps={{ min: 1, step: 1 }} required fullWidth />}
           <TextField label="Expiry date (optional)" type="datetime-local" size="small" value={expiresAt} onChange={(event) => setExpiresAt(event.target.value)} InputLabelProps={{ shrink: true }} fullWidth />
         </Stack>
       </FormDialog>

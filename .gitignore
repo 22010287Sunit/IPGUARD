@@ -21,3 +21,5 @@ desktop.ini
 
 # Audit files
 audit/
+
+*.log

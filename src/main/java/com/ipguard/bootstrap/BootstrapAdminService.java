@@ -62,6 +62,16 @@ public class BootstrapAdminService {
         AppUser admin = appUserRepository.saveAndFlush(
                 new AppUser(email, passwordEncoder.encode(rawPassword), displayName, "ACTIVE"));
 
+        jdbcTemplate.query("SELECT user_id FROM app_user WHERE user_id=? FOR UPDATE",
+                rs -> rs.next() ? rs.getLong(1) : null, admin.getUserId());
+        Integer existingGlobalAdmin = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM user_role_assignment " +
+                        "WHERE user_id=? AND role_id=? AND scope_type='GLOBAL' AND portfolio_id IS NULL AND matter_id IS NULL " +
+                        "AND (expires_at IS NULL OR expires_at>UTC_TIMESTAMP(6)) FOR UPDATE",
+                Integer.class, admin.getUserId(), adminRole.getRoleId());
+        if (existingGlobalAdmin != null && existingGlobalAdmin > 0) {
+            throw new IllegalStateException("Bootstrap user already has an active global administrator assignment.");
+        }
+
         assignmentRepository.saveAndFlush(
                 new UserRoleAssignment(admin, adminRole, "GLOBAL", admin));
 

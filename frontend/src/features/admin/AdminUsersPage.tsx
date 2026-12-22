@@ -51,7 +51,9 @@ function formatDate(value: string | null): string {
 }
 
 function roleScope(assignment: UserRoleAssignment): string {
-  return assignment.scopeType === 'GLOBAL' ? 'Global' : `Portfolio ${assignment.portfolioId ?? '—'}`;
+  if (assignment.scopeType === 'GLOBAL') return 'Global';
+  if (assignment.scopeType === 'MATTER') return `Matter ${assignment.matterId ?? '—'}`;
+  return `Portfolio ${assignment.portfolioId ?? '—'}`;
 }
 
 function StatusIcon({ status }: { status: AccountStatus }) {

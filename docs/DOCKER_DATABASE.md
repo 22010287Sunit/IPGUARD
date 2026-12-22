@@ -13,7 +13,9 @@ Copy-Item .env.example .env
 notepad .env
 ```
 
-Set unique `MYSQL_ROOT_PASSWORD` and `MYSQL_APP_PASSWORD` values in `.env`. These are new Docker-only credentials; do not use or retrieve the password for Windows MySQL. `.env` is ignored by Git.
+Set unique `MYSQL_ROOT_PASSWORD` and `MYSQL_APP_PASSWORD` values in `.env`. These are new Docker-only credentials; do not use or retrieve the password for Windows MySQL. Set `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_DISPLAY_NAME`, and a strong, unique `BOOTSTRAP_ADMIN_PASSWORD` as well. Compose requires all five values and reports the missing variable by name. `.env` is ignored by Git; never commit these credentials.
+
+The bootstrap settings are used only to create the initial administrator when the application user table is empty. On later starts, they do not change the existing administrator or reset its password. Keep the bootstrap password available for the initial setup, then protect it like any other administrator credential.
 
 ## Start and inspect
 
@@ -74,10 +76,21 @@ docker compose up --build -d
 docker compose logs -f app
 ```
 
-Compose supplies `jdbc:mysql://mysql:3306/ipguard` to the app and waits for the MySQL health check. Flyway runs automatically at application startup. There are currently no business migrations. Check that Flyway created its history table inside Docker:
+Compose supplies `jdbc:mysql://mysql:3306/ipguard`, the database password, and the three bootstrap administrator settings to the app, and waits for the MySQL health check. Flyway runs the repository migrations automatically at application startup. The migration set currently contains:
+
+- V1: authentication, roles, audit, and portfolio foundations
+- V2: products, patents, patent families, relationships, and status/term observations
+- V3: protection records and observations
+- V4: account status
+- V5: login lockout and required password change
+- V6: legal matters, tasks, documents, and deadlines
+- V7: approvals and notifications
+- V8: role assignment uniqueness
+
+Check the applied versions and status from the Docker database:
 
 ```powershell
-docker compose exec mysql mysql -u ipguard_app -p ipguard -e "SHOW TABLES LIKE 'flyway_schema_history';"
+docker compose exec mysql mysql -u ipguard_app -p ipguard -e "SELECT installed_rank, version, description, success FROM flyway_schema_history ORDER BY installed_rank;"
 ```
 
-Flyway scripts belong in `src/main/resources/db/migration` and should use names such as `V1__create_initial_tables.sql`. Add business tables only through reviewed Flyway migrations.
+Flyway scripts belong in `src/main/resources/db/migration` and should use versioned names such as `V9__description.sql`. Add business schema changes only through reviewed Flyway migrations; do not edit an already-applied migration to change a deployed database.

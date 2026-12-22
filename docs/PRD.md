@@ -150,6 +150,14 @@ Requirements:
 - Let users drill from aggregate counts to authorized underlying records and export only permitted data.
 - Make thresholds, saved views, and alert routing configurable after customer validation.
 
+#### v1 backend queue behavior
+
+The Command Center backend exposes read-only verification, deadline, and unassigned-task queues, plus a summary. The verification queue includes current, non-superseded patent status, patent term, and protection observations; it excludes rejected and superseded observations. Its reason codes are `UNVERIFIED`, `PENDING_REVIEW`, and `STALE_VERIFICATION`. A verified observation is stale only when its UTC verification calendar date is strictly earlier than the current UTC date minus the configured staleness window (default 90 days). A verified observation with no `verified_at` is not classified as stale and is omitted from this queue because no supported reason applies.
+
+The deadline queue includes only `OPEN` deadlines. `OVERDUE` means `due_date` is before the current UTC date. `APPROACHING` includes dates from today through today plus the configured warning window (default 14 days), inclusive. Comparisons use UTC calendar dates only and make no business-day, holiday, legal-calendar, or timezone adjustments. The unassigned-task queue includes `OPEN`, `IN_PROGRESS`, and `BLOCKED` tasks with no `ACTIVE` task-assignee row; rows whose only assignee rows are `REMOVED` remain included under reason `UNASSIGNED`.
+
+Severity is `HIGH` for `OVERDUE`, `MEDIUM` for `APPROACHING` and `STALE_VERIFICATION`, and `LOW` for `UNVERIFIED`, `PENDING_REVIEW`, and `UNASSIGNED`. Each queue and its summary counts are filtered by the caller's existing `READ` scope in SQL before pagination. Patent and protection observations require their own global or authorized portfolio resource scope; a matter grant alone does not authorize those observations. Task and deadline access continues to require authorization for every populated context. Summary totals and reason counts cover the complete filtered result sets and do not change with page selection. Responses identify their UTC date basis and the summary reports its `asOf` timestamp and configured thresholds.
+
 ## 6. Cross-module relationships and core domain rules
 
 - Products may link to patent records, protection records, and legal matters; each link is an operational association and does not establish legal coverage.

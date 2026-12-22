@@ -7,6 +7,9 @@ import { LoginPage } from '../features/auth/LoginPage';
 import { RequiredPasswordChangePage } from '../features/auth/RequiredPasswordChangePage';
 import { useAuth } from '../features/auth/AuthProvider';
 import { CommandCenterPage } from '../pages/CommandCenterPage';
+import { ProtectionTimelinePage } from '../pages/ProtectionTimelinePage';
+import { MattersPage } from '../pages/MattersPage';
+import { TasksDeadlinesPage } from '../pages/TasksDeadlinesPage';
 import { PlaceholderPage } from '../pages/PlaceholderPage';
 import { AdminUsersPage } from '../features/admin/AdminUsersPage';
 import { ProductsPage } from '../features/group-b/ProductsPage';
@@ -15,6 +18,7 @@ import { PortfoliosPage } from '../features/group-b/PortfoliosPage';
 import { PortfolioDetailPage } from '../features/group-b/PortfolioDetailPage';
 import { PatentsPage } from '../features/group-b/PatentsPage';
 import { PatentDetailPage } from '../features/group-b/PatentDetailPage';
+import { PatentFamiliesPage } from '../features/patent-families/PatentFamiliesPage';
 
 const requiredPasswordChangePath = '/change-password-required';
 
@@ -75,11 +79,12 @@ export function AppRoutes() {
           <Route path="/products/:id" element={<ProductDetailPage />} />
           <Route path="/patents" element={<PatentsPage />} />
           <Route path="/patents/:id" element={<PatentDetailPage />} />
-          <Route path="/patent-families" element={<PlaceholderPage title="Patent Families" description="Explore patent family records and their members." />} />
-          <Route path="/protection-timeline" element={<PlaceholderPage title="Protection Timeline" description="Review patent expiry, regulatory exclusivity, and other protection observations." showDisclaimer />} />
-          <Route path="/legal-matters" element={<PlaceholderPage title="Legal Matters" description="A future workspace for legal matter coordination." />} />
-          <Route path="/tasks-deadlines" element={<PlaceholderPage title="Tasks and Deadlines" description="A future workspace for tasks and important dates." />} />
-          <Route path="/approvals" element={<PlaceholderPage title="Approvals" description="A future workspace for review and verification queues." />} />
+          <Route path="/patent-families" element={<PatentFamiliesPage />} />
+          <Route path="/patent-families/:id" element={<PatentFamiliesPage />} />
+          <Route path="/protection-timeline" element={<ProtectionTimelinePage />} />
+          <Route path="/legal-matters" element={<MattersPage />} />
+          <Route path="/tasks-deadlines" element={<TasksDeadlinesPage />} />
+          <Route path="/approvals" element={<PlaceholderPage title="Approvals" description="Not included in this release." />} />
           <Route path="/notifications" element={<PlaceholderPage title="Notifications" description="A future workspace for activity and notification preferences." />} />
           <Route path="/administration" element={<AdministrationRoute />} />
         </Route>

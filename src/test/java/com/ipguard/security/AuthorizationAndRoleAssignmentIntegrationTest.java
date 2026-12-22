@@ -20,7 +20,13 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -228,15 +234,22 @@ class AuthorizationAndRoleAssignmentIntegrationTest {
     void grantsAndRevocationsTakeEffectInAnExistingSession() throws Exception {
         long adminId = userId(ADMIN_EMAIL);
         long portfolio = portfolio("same-session-revoke");
+        long otherPortfolio = portfolio("same-session-revoke-other");
         long member = user("same-session-member", null, null, null, null);
         long assignment = assignment(member, "IP_ANALYST", portfolio, "PORTFOLIO", null, adminId);
+        assignment(member, "IP_ANALYST", otherPortfolio, "PORTFOLIO", null, adminId);
         long product = product("same-session-revoke", portfolio, adminId);
+        long otherProduct = product("same-session-revoke-other", otherPortfolio, adminId);
         MockHttpSession memberSession = login(email(member), "password");
         mvc.perform(get("/api/products/{id}", product).session(memberSession)).andExpect(status().isOk());
+        mvc.perform(get("/api/products/{id}", otherProduct).session(memberSession)).andExpect(status().isOk());
 
         mvc.perform(delete("/api/admin/role-assignments/{id}", assignment).session(adminSession()).with(csrf()))
                 .andExpect(status().isNoContent());
         mvc.perform(get("/api/products/{id}", product).session(memberSession)).andExpect(status().isForbidden());
+        mvc.perform(get("/api/products/{id}", otherProduct).session(memberSession)).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_role_assignment WHERE user_id=? AND scope_type='PORTFOLIO' " +
+                "AND portfolio_id=?", Integer.class, member, otherPortfolio)).isEqualTo(1);
 
         long readOnly = user("same-session-grant", "EXEC_VIEWER", "GLOBAL", null, null);
         MockHttpSession readOnlySession = login(email(readOnly), "password");
@@ -292,22 +305,133 @@ class AuthorizationAndRoleAssignmentIntegrationTest {
                 .andExpect(status().isForbidden());
         mvc.perform(delete("/api/admin/role-assignments/{id}", assignment).session(session).with(csrf()))
                 .andExpect(status().isForbidden());
+        mvc.perform(get("/api/admin/role-assignment-options").session(session))
+                .andExpect(status().isForbidden());
+        long manager = user("unauthorized-manager", "IP_MANAGER", "PORTFOLIO", portfolio, null);
+        mvc.perform(post("/api/admin/users/{userId}/role-assignments", target)
+                        .session(login(email(manager), "password")).with(csrf())
+                        .contentType("application/json").content("{\"roleKey\":\"LEGAL_REVIEWER\",\"portfolioId\":" + portfolio + "}"))
+                .andExpect(status().isForbidden());
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM audit_event WHERE actor_user_id=? " +
                 "AND action='AUTHORIZATION_DENIED'", Integer.class, actor)).isGreaterThanOrEqualTo(2);
     }
 
     @Test
-    void administratorsCannotGrantPrivilegedOrEscalatingRoles() throws Exception {
-        long portfolio = portfolio("prohibited-roles");
-        long target = user("prohibited-target", null, null, null, null);
+    void administratorsCanGrantPermittedRolesAndOptionsMatchTheScopePolicy() throws Exception {
+        long portfolio = portfolio("permitted-roles");
+        long target = user("permitted-target", null, null, null, null);
         for (String role : new String[]{"IP_MANAGER", "LEGAL_REVIEWER"}) {
             mvc.perform(post("/api/admin/users/{userId}/role-assignments", target).session(adminSession()).with(csrf())
                             .contentType("application/json").content("{\"roleKey\":\"" + role + "\",\"portfolioId\":" + portfolio + "}"))
-                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("ROLE_PRIVILEGE_ESCALATION"));
+                    .andExpect(status().isCreated()).andExpect(jsonPath("$.roleKey").value(role));
         }
+        mvc.perform(post("/api/admin/users/{userId}/role-assignments", target).session(adminSession()).with(csrf())
+                        .contentType("application/json").content("{\"roleKey\":\"EXEC_VIEWER\",\"scopeType\":\"GLOBAL\"}"))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.scopeType").value("GLOBAL"));
+        mvc.perform(get("/api/admin/role-assignment-options").session(adminSession()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.grantableRolesByScope.GLOBAL").isArray())
+                .andExpect(jsonPath("$.grantableRolesByScope.PORTFOLIO").isArray())
+                .andExpect(jsonPath("$.grantableRolesByScope.MATTER").isArray());
+
         mvc.perform(post("/api/admin/users/{userId}/role-assignments", target).session(adminSession()).with(csrf())
                         .contentType("application/json").content("{\"roleKey\":\"ADMIN\",\"portfolioId\":" + portfolio + "}"))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("ROLE_NOT_ASSIGNABLE"));
+    }
+
+    @Test
+    void duplicateRoleAssignmentReturnsAConflict() throws Exception {
+        long target = user("duplicate-assignment-target", null, null, null, null);
+        String body = "{\"roleKey\":\"EXEC_VIEWER\",\"scopeType\":\"GLOBAL\"}";
+        mvc.perform(post("/api/admin/users/{userId}/role-assignments", target).session(adminSession()).with(csrf())
+                        .contentType("application/json").content(body))
+                .andExpect(status().isCreated());
+        mvc.perform(post("/api/admin/users/{userId}/role-assignments", target).session(adminSession()).with(csrf())
+                        .contentType("application/json").content(body))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("DUPLICATE_ROLE_ASSIGNMENT"));
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_role_assignment WHERE user_id=? " +
+                "AND role_id=(SELECT role_id FROM role WHERE role_key='EXEC_VIEWER') AND scope_type='GLOBAL'", Integer.class, target))
+                .isEqualTo(1);
+    }
+
+    @Test
+    void expiredRoleAssignmentDoesNotBlockAReplacementGrant() throws Exception {
+        long target = user("expired-regrant-target", null, null, null, null);
+        MvcResult firstGrant = mvc.perform(post("/api/admin/users/{userId}/role-assignments", target).session(adminSession()).with(csrf())
+                        .contentType("application/json").content("{\"roleKey\":\"EXEC_VIEWER\",\"scopeType\":\"GLOBAL\"}"))
+                .andExpect(status().isCreated()).andReturn();
+        long expiredAssignmentId = readLong(firstGrant, "$.assignmentId");
+        jdbc.update("UPDATE user_role_assignment SET expires_at=DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 1 SECOND) " +
+                "WHERE assignment_id=?", expiredAssignmentId);
+
+        mvc.perform(post("/api/admin/users/{userId}/role-assignments", target).session(adminSession()).with(csrf())
+                        .contentType("application/json").content("{\"roleKey\":\"EXEC_VIEWER\",\"scopeType\":\"GLOBAL\"}"))
+                .andExpect(status().isCreated());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_role_assignment WHERE user_id=? " +
+                "AND role_id=(SELECT role_id FROM role WHERE role_key='EXEC_VIEWER') AND scope_type='GLOBAL'", Integer.class, target))
+                .isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_role_assignment WHERE user_id=? " +
+                "AND role_id=(SELECT role_id FROM role WHERE role_key='EXEC_VIEWER') AND scope_type='GLOBAL' " +
+                "AND (expires_at IS NULL OR expires_at>UTC_TIMESTAMP(6))", Integer.class, target)).isEqualTo(1);
+    }
+
+    @Test
+    void revokingOneLegacyDuplicateDoesNotAllowAnotherActiveDuplicate() throws Exception {
+        long adminId = userId(ADMIN_EMAIL);
+        long target = user("legacy-duplicate-target", null, null, null, null);
+        long guardedAssignment = assignment(target, "EXEC_VIEWER", null, "GLOBAL", null, adminId);
+        long remainingAssignment = assignment(target, "EXEC_VIEWER", null, "GLOBAL", null, adminId);
+
+        mvc.perform(delete("/api/admin/role-assignments/{id}", guardedAssignment).session(adminSession()).with(csrf()))
+                .andExpect(status().isNoContent());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_role_assignment WHERE assignment_id=?", Integer.class,
+                remainingAssignment)).isEqualTo(1);
+        mvc.perform(post("/api/admin/users/{userId}/role-assignments", target).session(adminSession()).with(csrf())
+                        .contentType("application/json").content("{\"roleKey\":\"EXEC_VIEWER\",\"scopeType\":\"GLOBAL\"}"))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("DUPLICATE_ROLE_ASSIGNMENT"));
+    }
+
+    @Test
+    void concurrentDuplicateRoleAssignmentRequestsCreateOnlyOneAssignment() throws Exception {
+        long target = user("concurrent-duplicate-target", null, null, null, null);
+        String body = "{\"roleKey\":\"EXEC_VIEWER\",\"scopeType\":\"GLOBAL\"}";
+        MockHttpSession firstSession = adminSession();
+        MockHttpSession secondSession = adminSession();
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<Integer> first = executor.submit(() -> {
+                start.await();
+                return mvc.perform(post("/api/admin/users/{userId}/role-assignments", target).session(firstSession).with(csrf())
+                                .contentType("application/json").content(body))
+                        .andReturn().getResponse().getStatus();
+            });
+            Future<Integer> second = executor.submit(() -> {
+                start.await();
+                return mvc.perform(post("/api/admin/users/{userId}/role-assignments", target).session(secondSession).with(csrf())
+                                .contentType("application/json").content(body))
+                        .andReturn().getResponse().getStatus();
+            });
+            start.countDown();
+            assertThat(List.of(first.get(30, TimeUnit.SECONDS), second.get(30, TimeUnit.SECONDS)))
+                    .containsExactlyInAnyOrder(201, 409);
+        } finally {
+            executor.shutdownNow();
+        }
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_role_assignment WHERE user_id=? " +
+                "AND role_id=(SELECT role_id FROM role WHERE role_key='EXEC_VIEWER') AND scope_type='GLOBAL'", Integer.class, target))
+                .isEqualTo(1);
+    }
+
+    @Test
+    void administratorsCannotGrantRolesToThemselves() throws Exception {
+        long adminId = userId(ADMIN_EMAIL);
+        mvc.perform(post("/api/admin/users/{userId}/role-assignments", adminId).session(adminSession()).with(csrf())
+                        .contentType("application/json").content("{\"roleKey\":\"IP_MANAGER\",\"scopeType\":\"GLOBAL\"}"))
+                .andExpect(status().isForbidden());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_role_assignment WHERE user_id=? " +
+                "AND role_id=(SELECT role_id FROM role WHERE role_key='IP_MANAGER')", Integer.class, adminId)).isZero();
     }
 
     @Test

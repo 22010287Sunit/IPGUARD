@@ -127,7 +127,8 @@ class UserManagementIntegrationTest {
                 .andExpect(status().isBadRequest());
         mvc.perform(post("/api/admin/users/{id}/role-assignments", userId(ADMIN_EMAIL)).session(admin).with(csrf())
                         .contentType("application/json").content("{\"roleKey\":\"EXEC_VIEWER\",\"scopeType\":\"GLOBAL\"}"))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
 
         String analystEmail = "analyst-" + suffix + "@example.invalid";
         AppUser analyst = users.saveAndFlush(new AppUser(analystEmail, encoder.encode("AnalystPassword#123"), "Analyst", "ACTIVE"));

@@ -11,6 +11,15 @@ export function useAdminUsers(page: number, size: number) {
   });
 }
 
+export function useRoleAssignmentOptions(enabled: boolean) {
+  return useQuery({
+    queryKey: ['admin-role-assignment-options'],
+    queryFn: () => adminUsersApi.roleAssignmentOptions(),
+    enabled,
+    staleTime: 60_000,
+  });
+}
+
 export function useAdminUserMutations() {
   const queryClient = useQueryClient();
   const invalidateUsers = () => queryClient.invalidateQueries({ queryKey: adminUsersKey });

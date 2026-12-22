@@ -2,9 +2,12 @@ package com.ipguard.admin;
 
 import com.ipguard.admin.RoleAssignmentModels.CreateRoleAssignmentRequest;
 import com.ipguard.admin.RoleAssignmentModels.RoleAssignmentResponse;
+import com.ipguard.admin.RoleAssignmentModels.RoleAssignmentOptionsResponse;
 import com.ipguard.product.service.AuditEventWriter;
 import com.ipguard.product.service.GlobalPermissionAuthorizer;
 import com.ipguard.product.service.ProductApiExceptions.BadRequest;
+import com.ipguard.product.service.ProductApiExceptions.Conflict;
+import com.ipguard.product.service.ProductApiExceptions.Forbidden;
 import com.ipguard.product.service.ProductApiExceptions.NotFound;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
@@ -17,16 +20,18 @@ import java.sql.Statement;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.Calendar;
+import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
 import java.util.TimeZone;
-import java.util.stream.Collectors;
 
 @Service
 public class RoleAssignmentAdminService {
-    private static final Set<String> PORTFOLIO_ROLES = Set.of("IP_MANAGER", "IP_ANALYST", "LEGAL_REVIEWER", "EXEC_VIEWER");
-    private static final Set<String> GLOBAL_ROLES = Set.of("IP_MANAGER", "LEGAL_REVIEWER", "EXEC_VIEWER", "ADMIN");
-    private static final Set<String> MATTER_ROLES = Set.of("COUNSEL", "IP_MANAGER", "LEGAL_REVIEWER", "IP_ANALYST");
+    // A live global ADMINISTER grant delegates only these explicitly supported role/scope pairs.
+    private static final Map<String, List<String>> GRANTABLE_ROLES_BY_SCOPE = Map.of(
+            "GLOBAL", List.of("IP_MANAGER", "LEGAL_REVIEWER", "EXEC_VIEWER", "ADMIN"),
+            "PORTFOLIO", List.of("IP_MANAGER", "IP_ANALYST", "LEGAL_REVIEWER", "EXEC_VIEWER"),
+            "MATTER", List.of("COUNSEL", "IP_MANAGER", "LEGAL_REVIEWER", "IP_ANALYST"));
 
     private final JdbcTemplate jdbc;
     private final GlobalPermissionAuthorizer authorizer;
@@ -38,14 +43,20 @@ public class RoleAssignmentAdminService {
         this.audit = audit;
     }
 
+    public RoleAssignmentOptionsResponse grantableRoles(Authentication authentication) {
+        authorizer.requireGlobal(authentication, "ADMINISTER");
+        LinkedHashMap<String, List<String>> rolesByScope = new LinkedHashMap<>(GRANTABLE_ROLES_BY_SCOPE);
+        return new RoleAssignmentOptionsResponse(rolesByScope);
+    }
+
     @Transactional
     public RoleAssignmentResponse create(long userId, CreateRoleAssignmentRequest request,
                                          Authentication authentication) {
-        long actorId = authorizer.requireGlobal(authentication, "ADMINISTER");
-        if (actorId == userId) throw new BadRequest("Administrators cannot grant roles to themselves.", "CANNOT_GRANT_SELF");
-        String targetEmail = jdbc.query("SELECT email FROM app_user WHERE user_id=? AND account_status='ACTIVE'",
+        String targetEmail = jdbc.query("SELECT email FROM app_user WHERE user_id=? AND account_status='ACTIVE' FOR UPDATE",
                 rs -> rs.next() ? rs.getString(1) : null, userId);
         if (targetEmail == null) throw new NotFound("Active user", userId);
+        long actorId = authorizer.requireGlobal(authentication, "ADMINISTER");
+        if (actorId == userId) throw new Forbidden();
 
         String roleKey = request.roleKey().trim().toUpperCase(java.util.Locale.ROOT);
         if (request.matterId() != null && request.scopeType() != null && !request.scopeType().isBlank() &&
@@ -55,13 +66,8 @@ public class RoleAssignmentAdminService {
         // Global assignments have no portfolioId and must explicitly request GLOBAL scope.
         String scopeType = request.matterId() != null ? "MATTER" : request.portfolioId() != null
                 ? "PORTFOLIO" : request.scopeType().trim().toUpperCase(java.util.Locale.ROOT);
-        boolean allowed = switch (scopeType) {
-            case "GLOBAL" -> GLOBAL_ROLES.contains(roleKey);
-            case "PORTFOLIO" -> PORTFOLIO_ROLES.contains(roleKey);
-            case "MATTER" -> MATTER_ROLES.contains(roleKey);
-            default -> false;
-        };
-        if (roleKey.equals("ADMIN") && !scopeType.equals("GLOBAL")) allowed = false;
+        List<String> grantableRoles = GRANTABLE_ROLES_BY_SCOPE.get(scopeType);
+        boolean allowed = grantableRoles != null && grantableRoles.contains(roleKey);
         if (!allowed) throw new BadRequest("The requested role and scope combination is not assignable.", "ROLE_NOT_ASSIGNABLE");
         if (request.matterId() != null && request.portfolioId() != null)
             throw new BadRequest("Matter-scoped assignments cannot specify portfolioId.", "INVALID_ROLE_SCOPE");
@@ -78,18 +84,6 @@ public class RoleAssignmentAdminService {
         Long roleId = jdbc.query("SELECT role_id FROM role WHERE role_key=?", rs -> rs.next() ? rs.getLong(1) : null, roleKey);
         if (roleId == null) throw new NotFound("Role", roleKey);
 
-        List<String> targetPermissions = jdbc.query("SELECT p.permission_key FROM role_permission rp " +
-                        "JOIN permission p ON p.permission_id=rp.permission_id WHERE rp.role_id=? ORDER BY p.permission_key",
-                (rs, row) -> rs.getString(1), roleId);
-        Set<String> actorPermissions = jdbc.query("SELECT DISTINCT p.permission_key FROM user_role_assignment a " +
-                        "JOIN role_permission rp ON rp.role_id=a.role_id JOIN permission p ON p.permission_id=rp.permission_id " +
-                        "WHERE a.user_id=? AND a.scope_type='GLOBAL' AND (a.expires_at IS NULL OR a.expires_at>UTC_TIMESTAMP(6))",
-                (rs, row) -> rs.getString(1), actorId).stream().collect(Collectors.toSet());
-        if (!actorPermissions.containsAll(targetPermissions)) {
-            throw new BadRequest("The requested role would grant permissions the administrator does not hold globally.",
-                    "ROLE_PRIVILEGE_ESCALATION");
-        }
-
         if (scopeType.equals("PORTFOLIO")) {
             Boolean activePortfolio = jdbc.query("SELECT status='ACTIVE' FROM portfolio WHERE portfolio_id=?",
                     rs -> rs.next() ? rs.getBoolean(1) : null, request.portfolioId());
@@ -100,6 +94,12 @@ public class RoleAssignmentAdminService {
                 Integer.class, request.matterId()) == 0) throw new NotFound("Legal matter", request.matterId());
         if (request.expiresAt() != null && !request.expiresAt().isAfter(Instant.now())) {
             throw new BadRequest("expiresAt must be in the future.", "INVALID_ASSIGNMENT_EXPIRY");
+        }
+
+        long scopeResourceId = scopeType.equals("GLOBAL") ? 0
+                : scopeType.equals("PORTFOLIO") ? request.portfolioId() : request.matterId();
+        if (hasActiveAssignment(userId, roleId, scopeType, scopeResourceId)) {
+            throw duplicateAssignment();
         }
 
         GeneratedKeyHolder key = new GeneratedKeyHolder();
@@ -127,10 +127,21 @@ public class RoleAssignmentAdminService {
     }
 
     @Transactional
-    public void revoke(long assignmentId, Authentication authentication) {
+    public long targetUserId(long assignmentId) {
+        Long targetId = jdbc.query("SELECT user_id FROM user_role_assignment WHERE assignment_id=?",
+                rs -> rs.next() ? rs.getLong(1) : null, assignmentId);
+        if (targetId == null) throw new NotFound("Role assignment", assignmentId);
+        return targetId;
+    }
+
+    @Transactional
+    public void revoke(long targetUserId, long assignmentId, Authentication authentication) {
+        Long lockedTarget = jdbc.query("SELECT user_id FROM app_user WHERE user_id=? FOR UPDATE",
+                rs -> rs.next() ? rs.getLong(1) : null, targetUserId);
+        if (lockedTarget == null) throw new NotFound("Role assignment", assignmentId);
         long actorId = authorizer.requireGlobal(authentication, "ADMINISTER");
-        jdbc.query("SELECT user_id FROM app_user WHERE account_status='ACTIVE' FOR UPDATE", (rs) -> { while (rs.next()) { /* lock active users */ } });
         RoleAssignmentResponse before = findAssignmentForUpdate(assignmentId);
+        if (before.targetUserId() != targetUserId) throw new NotFound("Role assignment", assignmentId);
         if (before.roleKey().equals("ADMIN") && before.scopeType().equals("GLOBAL") &&
                 countOtherActiveGlobalAdmins(assignmentId) == 0)
             throw new com.ipguard.product.service.ProductApiExceptions.Conflict(
@@ -170,6 +181,30 @@ public class RoleAssignmentAdminService {
                 "WHERE u.account_status='ACTIVE' AND a.assignment_id<>? AND a.scope_type='GLOBAL' " +
                 "AND a.portfolio_id IS NULL AND a.matter_id IS NULL AND r.role_key='ADMIN' " +
                 "AND (a.expires_at IS NULL OR a.expires_at>UTC_TIMESTAMP(6))", Integer.class, assignmentId);
+    }
+
+    private boolean hasActiveAssignment(long userId, long roleId, String scopeType, long scopeResourceId) {
+        return !activeAssignmentIds(userId, roleId, scopeType, scopeResourceId).isEmpty();
+    }
+
+    private List<Long> activeAssignmentIds(long userId, long roleId, String scopeType, long scopeResourceId) {
+        String scopePredicate = switch (scopeType) {
+            case "GLOBAL" -> "a.portfolio_id IS NULL AND a.matter_id IS NULL";
+            case "PORTFOLIO" -> "a.portfolio_id=? AND a.matter_id IS NULL";
+            case "MATTER" -> "a.matter_id=? AND a.portfolio_id IS NULL";
+            default -> throw new IllegalStateException("Unexpected validated role scope: " + scopeType);
+        };
+        Object[] parameters = scopeType.equals("GLOBAL")
+                ? new Object[]{userId, roleId}
+                : new Object[]{userId, roleId, scopeResourceId};
+        return jdbc.query("SELECT a.assignment_id FROM user_role_assignment a " +
+                "WHERE a.user_id=? AND a.role_id=? AND a.scope_type='" + scopeType + "' AND " + scopePredicate + " " +
+                "AND (a.expires_at IS NULL OR a.expires_at>UTC_TIMESTAMP(6)) ORDER BY a.assignment_id FOR UPDATE",
+                (rs, row) -> rs.getLong(1), parameters);
+    }
+
+    private Conflict duplicateAssignment() {
+        return new Conflict("This user already has this role at the selected scope.", "DUPLICATE_ROLE_ASSIGNMENT");
     }
 
     private record AssignmentAuditDetails(RoleAssignmentResponse assignment, long actorUserId) { }

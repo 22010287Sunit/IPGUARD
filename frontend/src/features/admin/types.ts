@@ -1,5 +1,9 @@
 export type AccountStatus = 'ACTIVE' | 'DISABLED' | 'LOCKED' | 'INVITED';
-export type RoleScope = 'GLOBAL' | 'PORTFOLIO';
+export type RoleScope = 'GLOBAL' | 'PORTFOLIO' | 'MATTER';
+
+export interface RoleAssignmentOptions {
+  grantableRolesByScope: Partial<Record<RoleScope, string[]>>;
+}
 
 export interface UserRoleAssignment {
   assignmentId: number;
@@ -45,6 +49,7 @@ export interface CreateRoleAssignmentRequest {
   roleKey: string;
   scopeType: RoleScope;
   portfolioId?: number;
+  matterId?: number;
   expiresAt?: string;
 }
 

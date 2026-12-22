@@ -4,10 +4,16 @@ import type {
   CreateRoleAssignmentRequest,
   CreateUserRequest,
   CreatedRoleAssignment,
+  RoleAssignmentOptions,
   SetUserStatusRequest,
 } from './types';
 
 export const adminUsersApi = {
+  async roleAssignmentOptions(): Promise<RoleAssignmentOptions> {
+    const response = await apiClient.get<RoleAssignmentOptions>('/admin/role-assignment-options');
+    return response.data;
+  },
+
   async list(page: number, size: number): Promise<AdminUserPage> {
     const response = await apiClient.get<AdminUserPage>('/admin/users', { params: { page, size } });
     return response.data;
