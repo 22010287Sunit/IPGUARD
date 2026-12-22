@@ -124,6 +124,17 @@ public class GlobalPermissionAuthorizer {
         return activeUserId(authentication);
     }
 
+    /** Effective installation-wide permissions, resolved with the same active grant rules as requireGlobal. */
+    public List<String> globalPermissions(Authentication authentication) {
+        Long userId = activeUserId(authentication);
+        if (userId == null) return List.of();
+        List<String> knownPermissions = jdbc.queryForList(
+                "SELECT permission_key FROM permission ORDER BY permission_key", String.class);
+        return knownPermissions.stream()
+                .filter(permission -> hasGrant(userId, permission, "a.scope_type='GLOBAL'", new Object[0]))
+                .toList();
+    }
+
     /** SQL predicate for matter access. Bind user ID and permission with addMatterScopeArguments. */
     public String matterAccessPredicate(String matterAlias) {
         return "EXISTS (SELECT 1 FROM user_role_assignment a " +

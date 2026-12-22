@@ -27,7 +27,7 @@ public final class CommandCenterApiModels {
 
     public record QueueThresholds(int verificationStalenessDays, int deadlineWarningDays) { }
 
-    public record AppliedFilters(Long matterId, String verificationReason, String recordType,
+    public record AppliedFilters(Long matterId, String matterNumber, String verificationReason, String recordType,
             String deadlineReason, String unassignedTaskReason, LocalDate dueDateFrom, LocalDate dueDateTo) { }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)

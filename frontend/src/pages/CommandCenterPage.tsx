@@ -8,7 +8,7 @@ import { EmptyState } from '../components/common/EmptyState';
 import { ApiRequestError } from '../components/common/ApiRequestState';
 import { commandCenterApi, type QueueFilters, type QueueKind, type QueueRow, type Summary } from '../features/command-center/api';
 
-const initialFilters: QueueFilters = { page: 0, size: 20, reason: '', matterId: '', recordType: '', dueDateFrom: '', dueDateTo: '' };
+const initialFilters: QueueFilters = { page: 0, size: 20, reason: '', matterNumber: '', recordType: '', dueDateFrom: '', dueDateTo: '' };
 const queueTitles: Record<QueueKind, string> = { verification: 'Verification', deadlines: 'Deadlines', tasks: 'Unassigned tasks' };
 function severityColor(severity: QueueRow['severity']): 'error' | 'warning' | 'success' {
   if (severity === 'HIGH') return 'error';
@@ -90,7 +90,8 @@ export function CommandCenterPage() {
     {summary.isLoading ? <LoadingState label="Loading Command Center summary…" /> : summary.isError ? <ApiRequestError error={summary.error} retry={() => void summary.refetch()} message="The Command Center summary could not be loaded." /> : summary.data ? <SummaryCards summary={summary.data} /> : null}
     <Paper variant="outlined" sx={{ p: 2, borderRadius: 3 }}>
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems={{ md: 'center' }}>
-        <TextField label="Matter ID" type="number" value={filters.matterId} onChange={(event) => update('matterId', event.target.value)} inputProps={{ min: 1 }} />
+        <TextField label="Matter Number" placeholder="Enter exact matter number" type="text" value={filters.matterNumber}
+          onChange={(event) => update('matterNumber', event.target.value)} InputLabelProps={{ shrink: true }} />
         <FormControl sx={{ minWidth: 190 }}>
           <InputLabel id="queue-reason-label">Reason</InputLabel>
           <Select labelId="queue-reason-label" label="Reason" value={filters.reason} onChange={(event) => update('reason', event.target.value)}>

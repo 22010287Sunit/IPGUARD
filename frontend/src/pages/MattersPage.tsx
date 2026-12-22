@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, FormControl, InputLabel, MenuItem, Paper, Select, Stack, Tab, Tabs, TablePagination, TextField, Typography } from '@mui/material';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Alert, Button, FormControl, FormHelperText, InputLabel, MenuItem, Paper, Select, Stack, Tab, Tabs, TablePagination, TextField, Typography } from '@mui/material';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 import { getApiErrorMessage } from '../api/apiErrors';
 import { ApiRequestError, isUnavailableOrForbidden, UNAVAILABLE_MESSAGE } from '../components/common/ApiRequestState';
@@ -25,9 +25,18 @@ function parseId(value: string): number | null | undefined {
 
 function MatterFormDialog({ open, matter, onClose, onSave }: { open: boolean; matter: Matter | null; onClose: () => void; onSave: (request: MatterRequest) => Promise<void> }) {
   const jurisdictions = useQuery({ queryKey: ['jurisdictions'], queryFn: () => groupBApi.jurisdictions(), enabled: open, staleTime: 300000 });
+  const ownerOptionsQuery = useInfiniteQuery({
+    queryKey: ['matter-owner-options'],
+    queryFn: ({ pageParam }) => matterApi.ownerOptions(pageParam),
+    initialPageParam: 0,
+    getNextPageParam: (lastPage) => lastPage.pageNumber + 1 < lastPage.totalPages ? lastPage.pageNumber + 1 : undefined,
+    enabled: open,
+  });
   const [number, setNumber] = useState(''); const [title, setTitle] = useState(''); const [type, setType] = useState('LITIGATION');
   const [jurisdictionId, setJurisdictionId] = useState(''); const [ownerUserId, setOwnerUserId] = useState(''); const [classification, setClassification] = useState('INTERNAL'); const [openedOn, setOpenedOn] = useState('');
   const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
+  const owners = ownerOptionsQuery.data?.pages.flatMap((page) => page.content) ?? [];
+  const totalOwners = ownerOptionsQuery.data?.pages[0]?.totalElements ?? 0;
   useEffect(() => {
     if (open) {
       setNumber(matter?.matterNumber ?? ''); setTitle(matter?.title ?? ''); setType(matter?.matterType ?? 'LITIGATION');
@@ -35,10 +44,20 @@ function MatterFormDialog({ open, matter, onClose, onSave }: { open: boolean; ma
       setClassification(matter?.confidentialityClassification ?? 'INTERNAL'); setOpenedOn(matter?.openedOn ?? ''); setError('');
     }
   }, [open, matter]);
+  useEffect(() => {
+    if (!open || !matter || !ownerUserId || ownerOptionsQuery.isLoading || ownerOptionsQuery.isError || ownerOptionsQuery.isFetchingNextPage) return;
+    if (!owners.some((owner) => owner.userId === Number(ownerUserId)) && ownerOptionsQuery.hasNextPage) {
+      void ownerOptionsQuery.fetchNextPage();
+    }
+  }, [open, matter, ownerUserId, owners, ownerOptionsQuery.isLoading, ownerOptionsQuery.isError,
+    ownerOptionsQuery.isFetchingNextPage, ownerOptionsQuery.hasNextPage, ownerOptionsQuery.fetchNextPage]);
   async function submit() {
     const jurisdiction = parseId(jurisdictionId); const owner = parseId(ownerUserId);
-    if (!number.trim() || !title.trim() || !type.trim() || !classification.trim() || !openedOn || owner === null || owner === undefined || jurisdiction === undefined) {
-      setError('Enter a matter number, title, type, owner user ID, confidentiality classification and opened date. Use positive IDs.'); return;
+    if (!number.trim() || !title.trim() || !type.trim() || !classification.trim() || !openedOn || jurisdiction === undefined) {
+      setError('Enter a matter number, title, type, confidentiality classification and opened date. Use valid positive IDs.'); return;
+    }
+    if (owner === null || owner === undefined || !owners.some((option) => option.userId === owner)) {
+      setError('Select an active user as the matter owner.'); return;
     }
     setBusy(true); setError('');
     try { await onSave({ matterNumber: number.trim(), title: title.trim(), matterType: type.trim(), jurisdictionId: jurisdiction, ownerUserId: owner, confidentialityClassification: classification.trim(), openedOn }); }
@@ -56,7 +75,21 @@ function MatterFormDialog({ open, matter, onClose, onSave }: { open: boolean; ma
           <MenuItem value="">No jurisdiction</MenuItem>{(jurisdictions.data ?? []).map((item) => <MenuItem key={item.id} value={String(item.id)}>{item.code} · {item.name}</MenuItem>)}
         </Select>
       </FormControl>}
-      <TextField label="Owner user ID" type="number" value={ownerUserId} onChange={(event) => setOwnerUserId(event.target.value)} required />
+      <FormControl required fullWidth disabled={ownerOptionsQuery.isLoading || owners.length === 0} error={Boolean(ownerOptionsQuery.isError)}>
+        <InputLabel id="matter-owner-label">Matter owner</InputLabel>
+        <Select labelId="matter-owner-label" label="Matter owner" value={ownerUserId} onChange={(event) => setOwnerUserId(event.target.value)}>
+          {owners.length === 0 && <MenuItem value="" disabled>{ownerOptionsQuery.isLoading ? 'Loading active users…' : 'No active users available'}</MenuItem>}
+          {owners.map((owner) => <MenuItem key={owner.userId} value={String(owner.userId)}>{owner.displayName}</MenuItem>)}
+        </Select>
+        <FormHelperText>{ownerOptionsQuery.isLoading ? 'Loading active users…' : totalOwners > 0 ? `${owners.length} of ${totalOwners} active users loaded` : 'Select an active user to own this matter.'}</FormHelperText>
+      </FormControl>
+      {ownerOptionsQuery.isError && <ApiRequestError error={ownerOptionsQuery.error} retry={() => {
+        if (ownerOptionsQuery.data && ownerOptionsQuery.hasNextPage) void ownerOptionsQuery.fetchNextPage();
+        else void ownerOptionsQuery.refetch();
+      }} message="Eligible matter owners could not be loaded." />}
+      {ownerOptionsQuery.hasNextPage && <Button size="small" onClick={() => void ownerOptionsQuery.fetchNextPage()} disabled={ownerOptionsQuery.isFetchingNextPage}>
+        {ownerOptionsQuery.isFetchingNextPage ? 'Loading more owners…' : 'Load more owners'}
+      </Button>}
       <TextField label="Confidentiality classification" value={classification} onChange={(event) => setClassification(event.target.value)} required />
       <TextField label="Opened on" type="date" value={openedOn} onChange={(event) => setOpenedOn(event.target.value)} required InputLabelProps={{ shrink: true }} />
     </Stack>
@@ -138,7 +171,7 @@ function MatterDetails({ id, canEdit, canVerify }: { id: number; canEdit: boolea
 }
 
 export function MattersPage() {
-  const { user } = useAuth(); const canCreateMatter = Boolean(user?.roles.includes('CREATE_EDIT')); const canVerify = Boolean(user?.roles.includes('VERIFY'));
+  const { user } = useAuth(); const canCreateMatter = Boolean(user?.permissions.includes('CREATE_EDIT')); const canVerify = Boolean(user?.permissions.includes('VERIFY'));
   const [searchParams, setSearchParams] = useSearchParams(); const id = Number(searchParams.get('matterId'));
   const selectedId = Number.isSafeInteger(id) && id > 0 ? id : 0;
   const [filters, setFilters] = useState<MatterFilters>({ page: 0, size: 20, status: '', type: '', owner: '' });

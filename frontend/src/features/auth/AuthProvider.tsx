@@ -18,6 +18,15 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
+function withSafePermissions(user: Omit<AuthUser, 'permissions'> & { permissions?: unknown }): AuthUser {
+  return {
+    ...user,
+    permissions: Array.isArray(user.permissions)
+      ? user.permissions.filter((permission): permission is string => typeof permission === 'string')
+      : [],
+  };
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [status, setStatus] = useState<AuthStatus>('loading');
@@ -26,7 +35,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const refreshSession = useCallback(async () => {
     setStatus('loading');
     try {
-      const currentUser = await authApi.currentUser();
+      const currentUser = withSafePermissions(await authApi.currentUser());
       markSessionAuthenticated();
       setUser(currentUser);
       setStatus('authenticated');
@@ -58,7 +67,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = useCallback(async (credentials: LoginCredentials) => {
     await authApi.login(credentials);
     markSessionAuthenticated();
-    const currentUser = await authApi.currentUser();
+    const currentUser = withSafePermissions(await authApi.currentUser());
     markSessionAuthenticated();
     setUser(currentUser);
     setStatus('authenticated');
@@ -66,7 +75,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const completeRequiredPasswordChange = useCallback(async (newPassword: string) => {
-    const updatedUser = await authApi.completeRequiredPasswordChange(newPassword);
+    const updatedUser = withSafePermissions(await authApi.completeRequiredPasswordChange(newPassword));
     markSessionAuthenticated();
     setUser(updatedUser);
     setStatus('authenticated');

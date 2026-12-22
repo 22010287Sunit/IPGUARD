@@ -206,6 +206,46 @@ class CommandCenterIntegrationTest {
     }
 
     @Test
+    void matterNumberFilterAppliesAcrossQueuesAndCombinesWithNumericMatterId() throws Exception {
+        long admin = adminId();
+        long targetMatter = matter(admin);
+        long otherMatter = matter(admin);
+        String matterNumber = jdbc.queryForObject("SELECT matter_number FROM legal_matter WHERE matter_id=?",
+                String.class, targetMatter);
+        long patent = patent(admin);
+        linkMatterPatent(targetMatter, patent);
+        statusObservation(patent, admin, "UNVERIFIED", null, null);
+        deadline(targetMatter, null, utcToday(), "OPEN", admin);
+        task(targetMatter, "Matter number filtered task", "OPEN", "MEDIUM", admin);
+        task(otherMatter, "Other matter task", "OPEN", "MEDIUM", admin);
+
+        mvc.perform(get("/api/command-center/verification-queue").param("matterNumber", matterNumber)
+                        .session(adminSession()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1));
+        mvc.perform(get("/api/command-center/deadline-queue").param("matterNumber", matterNumber)
+                        .session(adminSession()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1));
+        mvc.perform(get("/api/command-center/unassigned-tasks-queue").param("matterNumber", matterNumber)
+                        .session(adminSession()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].linkedRecord.label").value("Matter number filtered task"));
+        mvc.perform(get("/api/command-center/unassigned-tasks-queue")
+                        .param("matterId", Long.toString(targetMatter)).param("matterNumber", matterNumber)
+                        .session(adminSession()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1));
+        mvc.perform(get("/api/command-center/unassigned-tasks-queue")
+                        .param("matterId", Long.toString(otherMatter)).param("matterNumber", matterNumber)
+                        .session(adminSession()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0));
+        mvc.perform(get("/api/command-center/summary").param("matterNumber", matterNumber)
+                        .session(adminSession()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.appliedFilters.matterNumber").value(matterNumber))
+                .andExpect(jsonPath("$.verification.total").value(1))
+                .andExpect(jsonPath("$.deadlines.total").value(1))
+                .andExpect(jsonPath("$.unassignedTasks.total").value(1));
+    }
+
+    @Test
     void summaryCountsCompleteFilteredQueuesIndependentOfPagination() throws Exception {
         long admin = adminId();
         long matter = matter(admin);

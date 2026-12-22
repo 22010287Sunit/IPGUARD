@@ -7,7 +7,10 @@ import com.ipguard.product.service.GlobalPermissionAuthorizer;
 import com.ipguard.product.service.ProductApiExceptions.BadRequest;
 import com.ipguard.product.service.ProductApiExceptions.Conflict;
 import com.ipguard.product.service.ProductApiExceptions.NotFound;
+import com.ipguard.repository.identity.AppUserRepository;
+import com.ipguard.repository.identity.AppUserRepository.OwnerOption;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
@@ -32,11 +35,26 @@ public class MatterService {
     private final JdbcTemplate jdbc;
     private final GlobalPermissionAuthorizer authorizer;
     private final AuditEventWriter audit;
+    private final AppUserRepository users;
 
-    public MatterService(JdbcTemplate jdbc, GlobalPermissionAuthorizer authorizer, AuditEventWriter audit) {
+    public MatterService(JdbcTemplate jdbc, GlobalPermissionAuthorizer authorizer, AuditEventWriter audit,
+                         AppUserRepository users) {
         this.jdbc = jdbc;
         this.authorizer = authorizer;
         this.audit = audit;
+        this.users = users;
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponse<MatterOwnerOptionResponse> ownerOptions(int page, int size, Authentication authentication) {
+        authorizer.requireGlobal(authentication, "CREATE_EDIT");
+        validatePage(page, size);
+        var result = users.findByAccountStatusOrderByDisplayNameAscUserIdAsc("ACTIVE", PageRequest.of(page, size));
+        List<MatterOwnerOptionResponse> content = result.getContent().stream()
+                .map((OwnerOption user) -> new MatterOwnerOptionResponse(user.getUserId(), user.getDisplayName()))
+                .toList();
+        return new PageResponse<>(content, result.getNumber(), result.getSize(), result.getTotalElements(),
+                result.getTotalPages());
     }
 
     @Transactional

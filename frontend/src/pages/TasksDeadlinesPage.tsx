@@ -8,7 +8,7 @@ import { DeadlinesPanel, TasksPanel } from '../features/matters/WorkPanels';
 export function TasksDeadlinesPage() {
   const { user } = useAuth(); const [searchParams] = useSearchParams();
   const [tab, setTab] = useState(searchParams.has('deadlineId') ? 'deadlines' : 'tasks');
-  const canVerify = Boolean(user?.roles.includes('VERIFY'));
+  const canVerify = Boolean(user?.permissions.includes('VERIFY'));
   const taskId = Number(searchParams.get('taskId'));
   const deadlineId = Number(searchParams.get('deadlineId'));
   const focusedTaskId = Number.isSafeInteger(taskId) && taskId > 0 ? taskId : undefined;

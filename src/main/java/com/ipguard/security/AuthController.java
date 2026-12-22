@@ -2,6 +2,7 @@ package com.ipguard.security;
 
 import com.ipguard.admin.PasswordPolicy;
 import com.ipguard.product.service.AuditEventWriter;
+import com.ipguard.product.service.GlobalPermissionAuthorizer;
 import com.ipguard.product.service.ProductApiExceptions.BadRequest;
 import com.ipguard.product.service.ProductApiExceptions.Conflict;
 import com.ipguard.product.service.ProductApiExceptions.NotFound;
@@ -35,10 +36,11 @@ public class AuthController {
     private final DatabaseUserDetailsService users;
     private final PasswordPolicy passwordPolicy;
     private final AuditEventWriter audit;
+    private final GlobalPermissionAuthorizer authorizer;
     private final int maxFailedLogins;
 
     public AuthController(JdbcTemplate jdbc, PasswordEncoder passwordEncoder, DatabaseUserDetailsService users,
-                          PasswordPolicy passwordPolicy, AuditEventWriter audit,
+                          PasswordPolicy passwordPolicy, AuditEventWriter audit, GlobalPermissionAuthorizer authorizer,
                           @org.springframework.beans.factory.annotation.Value("${ipguard.security.max-failed-logins:5}") int maxFailedLogins) {
         if (maxFailedLogins < 1) throw new IllegalArgumentException("ipguard.security.max-failed-logins must be at least 1.");
         this.jdbc = jdbc;
@@ -46,12 +48,14 @@ public class AuthController {
         this.users = users;
         this.passwordPolicy = passwordPolicy;
         this.audit = audit;
+        this.authorizer = authorizer;
         this.maxFailedLogins = maxFailedLogins;
     }
 
     public record LoginRequest(String email, String password) { }
     public record RequiredPasswordChangeRequest(@NotBlank String newPassword) { }
-    public record Me(long userId, String displayName, List<String> roles, boolean mustChangePassword) { }
+    public record Me(long userId, String displayName, List<String> roles, boolean mustChangePassword,
+                     List<String> permissions) { }
     private record Account(long id, String hash, String name, String status, int failedAttempts,
                            boolean mustChangePassword) { }
     private record PasswordAudit(boolean mustChangePassword) { }
@@ -115,7 +119,8 @@ public class AuthController {
         res.addHeader(HttpHeaders.SET_COOKIE, ResponseCookie.from("JSESSIONID", req.getSession(false).getId())
                 .path("/").httpOnly(true).secure(req.isSecure()).sameSite("Lax").build().toString());
         clearCookie(res, "XSRF-TOKEN", req.isSecure());
-        return ResponseEntity.ok(new Me(id, account.name(), roleNames(id), account.mustChangePassword()));
+        return ResponseEntity.ok(new Me(id, account.name(), roleNames(id), account.mustChangePassword(),
+                authorizer.globalPermissions(auth)));
     }
 
     private ResponseEntity<Map<String, String>> invalidCredentials() {
@@ -157,7 +162,8 @@ public class AuthController {
         new HttpSessionSecurityContextRepository().saveContext(SecurityContextHolder.getContext(), req, res);
         res.addHeader(HttpHeaders.SET_COOKIE, ResponseCookie.from("JSESSIONID", req.getSession(false).getId())
                 .path("/").httpOnly(true).secure(req.isSecure()).sameSite("Lax").build().toString());
-        return new Me(account.id(), account.name(), roleNames(account.id()), false);
+        return new Me(account.id(), account.name(), roleNames(account.id()), false,
+                authorizer.globalPermissions(refreshed));
     }
 
     @PostMapping("/logout")
@@ -193,7 +199,8 @@ public class AuthController {
             SecurityContextHolder.clearContext();
             return ResponseEntity.status(401).body(Map.of("error", "Authentication is required.", "code", "UNAUTHORIZED"));
         }
-        return ResponseEntity.ok(new Me(account.id(), account.name(), roleNames(account.id()), account.mustChangePassword()));
+        return ResponseEntity.ok(new Me(account.id(), account.name(), roleNames(account.id()), account.mustChangePassword(),
+                authorizer.globalPermissions(auth)));
     }
 
     private List<String> roleNames(long id) {

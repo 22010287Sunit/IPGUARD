@@ -22,6 +22,7 @@ const messages: Record<string, string> = {
   DATA_CONFLICT: 'The change conflicts with existing data.', RESOURCE_NOT_FOUND: 'The requested user or assignment was not found.',
   FORBIDDEN: 'You do not have permission to perform this action.', UNAUTHORIZED: 'Please sign in again.',
   PASSWORD_CHANGE_REQUIRED: 'An administrator has required you to choose a new password.', INVALID_PAGE: 'The requested page is invalid.',
+  TASK_CONTEXT_REQUIRED: 'A task must be linked to at least one matter, patent, or protection record.',
   PERSISTENCE_FAILURE: 'The request could not be completed. Try again.', INVALID_CREDENTIALS: 'Invalid email or password.',
   INVALID_REQUEST: 'Check the submitted information and try again.', PASSWORD_REUSE: 'Choose a password different from your current one.',
   PASSWORD_CHANGE_NOT_REQUIRED: 'No required password change is pending.',

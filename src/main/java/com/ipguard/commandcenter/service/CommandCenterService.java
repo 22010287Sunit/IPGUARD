@@ -52,6 +52,7 @@ public class CommandCenterService {
 
     @Transactional(readOnly = true)
     public QueuePageResponse verificationQueue(int page, int size, String requestedReason, Long matterId,
+            String matterNumber,
             String requestedRecordType, Authentication authentication) {
         validatePage(page, size);
         validateMatterId(matterId);
@@ -60,9 +61,9 @@ public class CommandCenterService {
         DateSnapshot snapshot = dateSnapshot();
         long userId = queryUserId(authentication);
         List<QueueRow> rows = repository.verificationRows(userId, snapshot.utcDate(), verificationStalenessDays,
-                reason, matterId, recordType, page, size);
+                reason, matterId, matterNumber, recordType, page, size);
         long total = repository.verificationCount(userId, snapshot.utcDate(), verificationStalenessDays,
-                reason, matterId, recordType);
+                reason, matterId, matterNumber, recordType);
         String disclaimer = rows.stream().anyMatch(row -> "PROTECTION_OBSERVATION".equals(row.linkedRecord().type()))
                 ? AssociationDisclaimer.TEXT : null;
         return new QueuePageResponse(rows, page, size, total, totalPages(total, size), snapshot.asOf(),
@@ -71,6 +72,7 @@ public class CommandCenterService {
 
     @Transactional(readOnly = true)
     public QueuePageResponse deadlineQueue(int page, int size, String requestedReason, Long matterId,
+            String matterNumber,
             LocalDate dueDateFrom, LocalDate dueDateTo, Authentication authentication) {
         validatePage(page, size);
         validateMatterId(matterId);
@@ -80,29 +82,31 @@ public class CommandCenterService {
         LocalDate warningEndDate = snapshot.utcDate().plusDays(deadlineWarningDays);
         long userId = queryUserId(authentication);
         List<QueueRow> rows = repository.deadlineRows(userId, snapshot.utcDate(), warningEndDate,
-                reason, matterId, dueDateFrom, dueDateTo, page, size);
+                reason, matterId, matterNumber, dueDateFrom, dueDateTo, page, size);
         long total = repository.deadlineCount(userId, snapshot.utcDate(), warningEndDate,
-                reason, matterId, dueDateFrom, dueDateTo);
+                reason, matterId, matterNumber, dueDateFrom, dueDateTo);
         return new QueuePageResponse(rows, page, size, total, totalPages(total, size), snapshot.asOf(),
                 snapshot.utcDate(), "UTC_CALENDAR_DATE", verificationStalenessDays, deadlineWarningDays, null);
     }
 
     @Transactional(readOnly = true)
     public QueuePageResponse unassignedTasksQueue(int page, int size, String requestedReason, Long matterId,
+            String matterNumber,
             Authentication authentication) {
         validatePage(page, size);
         validateMatterId(matterId);
         String reason = enumFilter(requestedReason, UNASSIGNED_TASK_REASONS, "INVALID_QUEUE_REASON");
         DateSnapshot snapshot = dateSnapshot();
         long userId = queryUserId(authentication);
-        List<QueueRow> rows = repository.unassignedTaskRows(userId, reason, matterId, page, size);
-        long total = repository.unassignedTaskCount(userId, reason, matterId);
+        List<QueueRow> rows = repository.unassignedTaskRows(userId, reason, matterId, matterNumber, page, size);
+        long total = repository.unassignedTaskCount(userId, reason, matterId, matterNumber);
         return new QueuePageResponse(rows, page, size, total, totalPages(total, size), snapshot.asOf(),
                 snapshot.utcDate(), "UTC_CALENDAR_DATE", verificationStalenessDays, deadlineWarningDays, null);
     }
 
     @Transactional(readOnly = true)
-    public SummaryResponse summary(Long matterId, String requestedVerificationReason, String requestedRecordType,
+    public SummaryResponse summary(Long matterId, String matterNumber, String requestedVerificationReason,
+            String requestedRecordType,
             String requestedDeadlineReason, LocalDate dueDateFrom, LocalDate dueDateTo,
             Authentication authentication) {
         validateMatterId(matterId);
@@ -117,19 +121,19 @@ public class CommandCenterService {
 
         Map<String, Long> verificationByReason = completeCounts(VERIFICATION_REASONS,
                 repository.verificationCountsByReason(userId, snapshot.utcDate(), verificationStalenessDays,
-                        verificationReason, matterId, recordType));
+                        verificationReason, matterId, matterNumber, recordType));
         Map<String, Long> deadlineByReason = completeCounts(DEADLINE_REASONS,
                 repository.deadlineCountsByReason(userId, snapshot.utcDate(), warningEndDate,
-                        deadlineReason, matterId, dueDateFrom, dueDateTo));
+                        deadlineReason, matterId, matterNumber, dueDateFrom, dueDateTo));
         Map<String, Long> unassignedByReason = completeCounts(UNASSIGNED_TASK_REASONS,
-                repository.unassignedTaskCountsByReason(userId, "UNASSIGNED", matterId));
+                repository.unassignedTaskCountsByReason(userId, "UNASSIGNED", matterId, matterNumber));
         String disclaimer = repository.verificationProtectionCount(userId, snapshot.utcDate(),
-                verificationStalenessDays, verificationReason, matterId, recordType) > 0
+                verificationStalenessDays, verificationReason, matterId, matterNumber, recordType) > 0
                 ? AssociationDisclaimer.TEXT : null;
 
         return new SummaryResponse(snapshot.asOf(), snapshot.utcDate(), "UTC_CALENDAR_DATE",
                 new QueueThresholds(verificationStalenessDays, deadlineWarningDays),
-                new AppliedFilters(matterId, verificationReason, recordType, deadlineReason,
+                new AppliedFilters(matterId, matterNumber, verificationReason, recordType, deadlineReason,
                         "UNASSIGNED", dueDateFrom, dueDateTo),
                 queueCounts(verificationByReason), queueCounts(deadlineByReason), queueCounts(unassignedByReason),
                 disclaimer);

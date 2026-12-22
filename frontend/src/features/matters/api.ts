@@ -6,12 +6,14 @@ export interface Matter {
   ownerUserId: number; confidentialityClassification: string; openedOn: string; closedOn: string | null;
   createdAt: string; updatedAt: string;
 }
+export interface MatterOwnerOption { userId: number; displayName: string }
 export type MatterRequest = Pick<Matter, 'matterNumber' | 'title' | 'matterType' | 'jurisdictionId' | 'ownerUserId' | 'confidentialityClassification' | 'openedOn'>;
 export interface MatterLinkRequest { relationshipNote?: string | null }
 export interface ProductLink { productId: number; productCode: string; name: string; relationshipNote: string | null; addedAt: string }
 export interface PatentLink { patentId: number; jurisdictionCode: string; identifierDisplay: string; title: string | null; relationshipNote: string | null; addedAt: string }
 export interface ProtectionLink { protectionRecordId: number; externalIdentifier: string | null; title: string | null; relationshipNote: string | null; addedAt: string }
 export interface TaskAssignee { userId: number; email: string; displayName: string; status: string; assignedByUserId: number | null; assignedAt: string }
+export interface TaskAssigneeOption { userId: number; displayName: string; email: string }
 export interface Task {
   id: number; matterId: number | null; patentId: number | null; protectionRecordId: number | null; title: string;
   description: string | null; status: string; priority: string; createdByUserId: number; createdAt: string;
@@ -35,6 +37,9 @@ function omitEmpty(values: Record<string, string | number | boolean>) {
 }
 
 export const matterApi = {
+  async ownerOptions(page: number, size = 50): Promise<PageResponse<MatterOwnerOption>> {
+    return (await apiClient.get<PageResponse<MatterOwnerOption>>('/matters/owner-options', { params: { page, size } })).data;
+  },
   async matters(filters: MatterFilters): Promise<PageResponse<Matter>> {
     const params = omitEmpty({ page: filters.page, size: filters.size, status: filters.status, type: filters.type, owner: filters.owner });
     return (await apiClient.get<PageResponse<Matter>>('/matters', { params })).data;
@@ -54,6 +59,9 @@ export const matterApi = {
     return (await apiClient.get<PageResponse<Task>>('/tasks', { params })).data;
   },
   async task(id: number): Promise<Task> { return (await apiClient.get<Task>(`/tasks/${id}`)).data; },
+  async taskAssigneeOptions(taskId: number, page: number, size = 50): Promise<PageResponse<TaskAssigneeOption>> {
+    return (await apiClient.get<PageResponse<TaskAssigneeOption>>(`/tasks/${taskId}/assignee-options`, { params: { page, size } })).data;
+  },
   async createTask(request: TaskRequest): Promise<Task> { return (await apiClient.post<Task>('/tasks', request)).data; },
   async updateTask(id: number, request: Pick<TaskRequest, 'title' | 'description' | 'priority'>): Promise<Task> { return (await apiClient.put<Task>(`/tasks/${id}`, request)).data; },
   async transitionTask(id: number, status: string): Promise<Task> { return (await apiClient.post<Task>(`/tasks/${id}/transition`, { status })).data; },

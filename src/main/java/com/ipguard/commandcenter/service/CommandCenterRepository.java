@@ -33,8 +33,8 @@ public class CommandCenterRepository {
     }
 
     public List<QueueRow> verificationRows(long userId, LocalDate utcToday, int stalenessDays,
-            String reason, Long matterId, String recordType, int page, int size) {
-        Query query = verificationQuery(userId, utcToday, stalenessDays, reason, matterId, recordType);
+            String reason, Long matterId, String matterNumber, String recordType, int page, int size) {
+        Query query = verificationQuery(userId, utcToday, stalenessDays, reason, matterId, matterNumber, recordType);
         List<Object> arguments = new ArrayList<>(query.arguments());
         arguments.add(size);
         arguments.add((long) page * size);
@@ -61,16 +61,16 @@ public class CommandCenterRepository {
     }
 
     public long verificationCount(long userId, LocalDate utcToday, int stalenessDays,
-            String reason, Long matterId, String recordType) {
-        Query query = verificationQuery(userId, utcToday, stalenessDays, reason, matterId, recordType);
+            String reason, Long matterId, String matterNumber, String recordType) {
+        Query query = verificationQuery(userId, utcToday, stalenessDays, reason, matterId, matterNumber, recordType);
         Long count = jdbc.queryForObject("SELECT COUNT(*) FROM " + query.fromWhere(),
                 Long.class, query.arguments().toArray());
         return count == null ? 0 : count;
     }
 
     public Map<String, Long> verificationCountsByReason(long userId, LocalDate utcToday, int stalenessDays,
-            String reason, Long matterId, String recordType) {
-        Query query = verificationQuery(userId, utcToday, stalenessDays, reason, matterId, recordType);
+            String reason, Long matterId, String matterNumber, String recordType) {
+        Query query = verificationQuery(userId, utcToday, stalenessDays, reason, matterId, matterNumber, recordType);
         Map<String, Long> counts = new LinkedHashMap<>();
         jdbc.query("SELECT q.reason, COUNT(*) AS row_count FROM " + query.fromWhere() +
                         " GROUP BY q.reason ORDER BY q.reason",
@@ -80,16 +80,17 @@ public class CommandCenterRepository {
     }
 
     public long verificationProtectionCount(long userId, LocalDate utcToday, int stalenessDays,
-            String reason, Long matterId, String recordType) {
-        Query query = verificationQuery(userId, utcToday, stalenessDays, reason, matterId, recordType);
+            String reason, Long matterId, String matterNumber, String recordType) {
+        Query query = verificationQuery(userId, utcToday, stalenessDays, reason, matterId, matterNumber, recordType);
         Long count = jdbc.queryForObject("SELECT COUNT(*) FROM " + query.fromWhere() +
                 " AND q.record_type='PROTECTION_OBSERVATION'", Long.class, query.arguments().toArray());
         return count == null ? 0 : count;
     }
 
     public List<QueueRow> deadlineRows(long userId, LocalDate utcToday, LocalDate warningEndDate,
-            String reason, Long matterId, LocalDate dueDateFrom, LocalDate dueDateTo, int page, int size) {
-        Query query = deadlineQuery(userId, utcToday, warningEndDate, reason, matterId, dueDateFrom, dueDateTo);
+            String reason, Long matterId, String matterNumber, LocalDate dueDateFrom, LocalDate dueDateTo,
+            int page, int size) {
+        Query query = deadlineQuery(userId, utcToday, warningEndDate, reason, matterId, matterNumber, dueDateFrom, dueDateTo);
         List<Object> arguments = new ArrayList<>(query.arguments());
         arguments.add(size);
         arguments.add((long) page * size);
@@ -108,16 +109,16 @@ public class CommandCenterRepository {
     }
 
     public long deadlineCount(long userId, LocalDate utcToday, LocalDate warningEndDate,
-            String reason, Long matterId, LocalDate dueDateFrom, LocalDate dueDateTo) {
-        Query query = deadlineQuery(userId, utcToday, warningEndDate, reason, matterId, dueDateFrom, dueDateTo);
+            String reason, Long matterId, String matterNumber, LocalDate dueDateFrom, LocalDate dueDateTo) {
+        Query query = deadlineQuery(userId, utcToday, warningEndDate, reason, matterId, matterNumber, dueDateFrom, dueDateTo);
         Long count = jdbc.queryForObject("SELECT COUNT(*) FROM " + query.fromWhere(),
                 Long.class, query.arguments().toArray());
         return count == null ? 0 : count;
     }
 
     public Map<String, Long> deadlineCountsByReason(long userId, LocalDate utcToday, LocalDate warningEndDate,
-            String reason, Long matterId, LocalDate dueDateFrom, LocalDate dueDateTo) {
-        Query query = deadlineQuery(userId, utcToday, warningEndDate, reason, matterId, dueDateFrom, dueDateTo);
+            String reason, Long matterId, String matterNumber, LocalDate dueDateFrom, LocalDate dueDateTo) {
+        Query query = deadlineQuery(userId, utcToday, warningEndDate, reason, matterId, matterNumber, dueDateFrom, dueDateTo);
         Map<String, Long> counts = new LinkedHashMap<>();
         jdbc.query("SELECT q.reason, COUNT(*) AS row_count FROM " + query.fromWhere() +
                         " GROUP BY q.reason ORDER BY q.reason",
@@ -126,8 +127,9 @@ public class CommandCenterRepository {
         return counts;
     }
 
-    public List<QueueRow> unassignedTaskRows(long userId, String reason, Long matterId, int page, int size) {
-        Query query = unassignedTaskQuery(userId, reason, matterId);
+    public List<QueueRow> unassignedTaskRows(long userId, String reason, Long matterId, String matterNumber,
+            int page, int size) {
+        Query query = unassignedTaskQuery(userId, reason, matterId, matterNumber);
         List<Object> arguments = new ArrayList<>(query.arguments());
         arguments.add(size);
         arguments.add((long) page * size);
@@ -143,15 +145,15 @@ public class CommandCenterRepository {
                 }, arguments.toArray());
     }
 
-    public long unassignedTaskCount(long userId, String reason, Long matterId) {
-        Query query = unassignedTaskQuery(userId, reason, matterId);
+    public long unassignedTaskCount(long userId, String reason, Long matterId, String matterNumber) {
+        Query query = unassignedTaskQuery(userId, reason, matterId, matterNumber);
         Long count = jdbc.queryForObject("SELECT COUNT(*) FROM " + query.fromWhere(),
                 Long.class, query.arguments().toArray());
         return count == null ? 0 : count;
     }
 
-    public Map<String, Long> unassignedTaskCountsByReason(long userId, String reason, Long matterId) {
-        Query query = unassignedTaskQuery(userId, reason, matterId);
+    public Map<String, Long> unassignedTaskCountsByReason(long userId, String reason, Long matterId, String matterNumber) {
+        Query query = unassignedTaskQuery(userId, reason, matterId, matterNumber);
         Map<String, Long> counts = new LinkedHashMap<>();
         jdbc.query("SELECT q.reason, COUNT(*) AS row_count FROM " + query.fromWhere() +
                         " GROUP BY q.reason ORDER BY q.reason",
@@ -161,7 +163,7 @@ public class CommandCenterRepository {
     }
 
     private Query verificationQuery(long userId, LocalDate utcToday, int stalenessDays,
-            String reason, Long matterId, String recordType) {
+            String reason, Long matterId, String matterNumber, String recordType) {
         LocalDate staleBeforeDate = utcToday.minusDays(stalenessDays);
         String status = verificationBranch("PATENT_STATUS_OBSERVATION", "patent_status_observation",
                 "status_observation_id", "patent_id", "CONCAT(pat.identifier_display, ' status')",
@@ -201,11 +203,25 @@ public class CommandCenterRepository {
             arguments.add(matterId);
             arguments.add(matterId);
         }
+        if (matterNumber != null && !matterNumber.isEmpty()) {
+            fromWhere.append(" AND EXISTS (SELECT 1 FROM legal_matter fm WHERE fm.matter_number=? AND ")
+                    .append(matterId == null ? "" : "fm.matter_id=? AND ")
+                    .append(authorizer.matterAccessPredicate("fm")).append(" AND ")
+                    .append("((q.record_type IN ('PATENT_STATUS_OBSERVATION','PATENT_TERM_OBSERVATION') " +
+                            "AND EXISTS (SELECT 1 FROM matter_patent mp WHERE mp.matter_id=fm.matter_id " +
+                            "AND mp.patent_id=q.resource_id)) " +
+                            "OR (q.record_type='PROTECTION_OBSERVATION' AND EXISTS " +
+                            "(SELECT 1 FROM matter_protection mp WHERE mp.matter_id=fm.matter_id " +
+                            "AND mp.protection_record_id=q.resource_id))))");
+            arguments.add(matterNumber);
+            if (matterId != null) arguments.add(matterId);
+            authorizer.addMatterScopeArguments(arguments, userId, "READ");
+        }
         return new Query(fromWhere.toString(), arguments);
     }
 
     private Query deadlineQuery(long userId, LocalDate utcToday, LocalDate warningEndDate,
-            String reason, Long matterId, LocalDate dueDateFrom, LocalDate dueDateTo) {
+            String reason, Long matterId, String matterNumber, LocalDate dueDateFrom, LocalDate dueDateTo) {
         List<Object> scopeArguments = new ArrayList<>();
         String contextScope = deadlineContextAccessSql("d", scopeArguments, userId);
         StringBuilder fromWhere = new StringBuilder("(SELECT CASE WHEN d.due_date < ? THEN 'OVERDUE' ")
@@ -230,6 +246,16 @@ public class CommandCenterRepository {
             arguments.add(matterId);
             arguments.add(matterId);
         }
+        if (matterNumber != null && !matterNumber.isEmpty()) {
+            fromWhere.append(" AND EXISTS (SELECT 1 FROM legal_matter fm WHERE fm.matter_number=? AND ")
+                    .append(matterId == null ? "" : "fm.matter_id=? AND ")
+                    .append(authorizer.matterAccessPredicate("fm"))
+                    .append(" AND (q.matter_id=fm.matter_id OR EXISTS (SELECT 1 FROM task linked_task " +
+                            "WHERE linked_task.task_id=q.task_id AND linked_task.matter_id=fm.matter_id)))");
+            arguments.add(matterNumber);
+            if (matterId != null) arguments.add(matterId);
+            authorizer.addMatterScopeArguments(arguments, userId, "READ");
+        }
         if (dueDateFrom != null) {
             fromWhere.append(" AND q.due_date>=?");
             arguments.add(dueDateFrom);
@@ -241,7 +267,7 @@ public class CommandCenterRepository {
         return new Query(fromWhere.toString(), arguments);
     }
 
-    private Query unassignedTaskQuery(long userId, String reason, Long matterId) {
+    private Query unassignedTaskQuery(long userId, String reason, Long matterId, String matterNumber) {
         List<Object> scopeArguments = new ArrayList<>();
         String taskScope = taskContextAccessSql("t");
         appendTaskContextArguments(scopeArguments, userId);
@@ -261,6 +287,12 @@ public class CommandCenterRepository {
         if (matterId != null) {
             fromWhere.append(" AND q.matter_id=?");
             arguments.add(matterId);
+        }
+        if (matterNumber != null && !matterNumber.isEmpty()) {
+            fromWhere.append(" AND EXISTS (SELECT 1 FROM legal_matter fm WHERE fm.matter_id=q.matter_id " +
+                    "AND fm.matter_number=? AND ").append(authorizer.matterAccessPredicate("fm")).append(")");
+            arguments.add(matterNumber);
+            authorizer.addMatterScopeArguments(arguments, userId, "READ");
         }
         return new Query(fromWhere.toString(), arguments);
     }

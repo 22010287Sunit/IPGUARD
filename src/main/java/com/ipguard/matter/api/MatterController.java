@@ -35,6 +35,12 @@ public class MatterController {
         return matters.list(page, size, status, matterType, owner, auth);
     }
 
+    @GetMapping("/owner-options")
+    public PageResponse<MatterOwnerOptionResponse> ownerOptions(@RequestParam(defaultValue = "0") @Min(0) int page,
+            @RequestParam(defaultValue = "50") @Min(1) @Max(100) int size, Authentication auth) {
+        return matters.ownerOptions(page, size, auth);
+    }
+
     @GetMapping("/{id}")
     public MatterResponse get(@PathVariable @Min(1) long id, Authentication auth) { return matters.get(id, auth); }
 

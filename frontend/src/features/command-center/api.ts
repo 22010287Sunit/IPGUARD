@@ -43,7 +43,7 @@ export interface QueueFilters {
   page: number;
   size: number;
   reason: string;
-  matterId: string;
+  matterNumber: string;
   recordType: string;
   dueDateFrom: string;
   dueDateTo: string;
@@ -51,7 +51,7 @@ export interface QueueFilters {
 
 function buildParams(filters: QueueFilters, kind: QueueKind | 'summary', activeQueue?: QueueKind) {
   const params: Record<string, string | number> = {};
-  if (filters.matterId) params.matterId = filters.matterId;
+  if (filters.matterNumber) params.matterNumber = filters.matterNumber;
   if (kind === 'verification' && filters.reason) params.reason = filters.reason;
   if (kind === 'verification' && filters.recordType) params.recordType = filters.recordType;
   if (kind === 'deadlines' && filters.reason) params.reason = filters.reason;

@@ -32,6 +32,7 @@ public final class MatterApiModels {
     public record MatterResponse(long id, Long jurisdictionId, String matterNumber, String title,
             String matterType, String status, long ownerUserId, String confidentialityClassification,
             LocalDate openedOn, LocalDate closedOn, Instant createdAt, Instant updatedAt) { }
+    public record MatterOwnerOptionResponse(long userId, String displayName) { }
     public record MatterLinkRequest(@Size(max = 1000) String relationshipNote) { }
     public record ProductLinkResponse(long productId, String productCode, String name,
             String relationshipNote, Instant addedAt) { }

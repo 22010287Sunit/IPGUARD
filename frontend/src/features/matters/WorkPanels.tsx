@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, Chip, FormControl, InputLabel, MenuItem, Paper, Select, Stack, Table, TableBody, TableCell, TableHead, TablePagination, TableRow, TextField, Typography } from '@mui/material';
+import { useInfiniteQuery, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Alert, Autocomplete, Button, Chip, CircularProgress, FormControl, InputLabel, MenuItem, Paper, Select, Stack, Table, TableBody, TableCell, TableHead, TablePagination, TableRow, TextField, Typography } from '@mui/material';
 import { Link as RouterLink } from 'react-router-dom';
 import { getApiErrorMessage } from '../../api/apiErrors';
 import { ApiRequestError, isUnavailableOrForbidden, UNAVAILABLE_MESSAGE } from '../../components/common/ApiRequestState';
@@ -9,7 +9,10 @@ import { EmptyState } from '../../components/common/EmptyState';
 import { FormDialog } from '../../components/common/FormDialog';
 import { LoadingState } from '../../components/common/LoadingState';
 import { StatusBadge } from '../../components/common/StatusBadge';
-import { matterApi, type Deadline, type DeadlineFilters, type DeadlineRequest, type SupersedeRequest, type Task, type TaskFilters, type TaskRequest } from './api';
+import { groupBApi } from '../group-b/api';
+import type { Patent } from '../group-b/types';
+import { protectionTimelineApi, type ProtectionRecord } from '../protection-timeline/api';
+import { matterApi, type Deadline, type DeadlineFilters, type DeadlineRequest, type SupersedeRequest, type Task, type TaskAssigneeOption, type TaskFilters, type TaskRequest } from './api';
 
 function mutationMessage(error: unknown) {
   return isUnavailableOrForbidden(error) ? UNAVAILABLE_MESSAGE : getApiErrorMessage(error);
@@ -29,24 +32,73 @@ const deadlineTransitions: Record<string, string[]> = { OPEN: ['COMPLETED', 'CAN
 function TaskEditorDialog({ open, matterId, task, onClose, onSave }: {
   open: boolean; matterId: number | null; task: Task | null; onClose: () => void; onSave: (request: TaskRequest) => Promise<void>;
 }) {
+  const availableMatters = useInfiniteQuery({
+    queryKey: ['task-editor-matters'],
+    queryFn: ({ pageParam }) => matterApi.matters({ page: pageParam, size: 100, status: '', type: '', owner: '' }),
+    initialPageParam: 0,
+    getNextPageParam: (lastPage) => lastPage.pageNumber + 1 < lastPage.totalPages ? lastPage.pageNumber + 1 : undefined,
+    enabled: open && !matterId,
+  });
+  const availablePatents = useInfiniteQuery({
+    queryKey: ['task-editor-patents'],
+    queryFn: ({ pageParam }) => groupBApi.patents({
+      page: pageParam, size: 100, search: '', includeArchived: false, jurisdictionCode: '', recordKind: '',
+    }),
+    initialPageParam: 0,
+    getNextPageParam: (lastPage) => lastPage.pageNumber + 1 < lastPage.totalPages ? lastPage.pageNumber + 1 : undefined,
+    enabled: open && !task,
+  });
+  const availableProtections = useInfiniteQuery({
+    queryKey: ['task-editor-protection-records'],
+    queryFn: ({ pageParam }) => protectionTimelineApi.records({
+      page: pageParam, size: 100, jurisdictionCode: '', protectionTypeCode: '', includeArchived: false,
+    }),
+    initialPageParam: 0,
+    getNextPageParam: (lastPage) => lastPage.pageNumber + 1 < lastPage.totalPages ? lastPage.pageNumber + 1 : undefined,
+    enabled: open && !task,
+  });
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [priority, setPriority] = useState('MEDIUM');
-  const [patentId, setPatentId] = useState('');
-  const [protectionRecordId, setProtectionRecordId] = useState('');
-  const [parentMatterId, setParentMatterId] = useState(matterId ? String(matterId) : '');
+  const [patentId, setPatentId] = useState<number | null>(null);
+  const [protectionRecordId, setProtectionRecordId] = useState<number | null>(null);
+  const [parentMatterId, setParentMatterId] = useState<number | null>(matterId);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (open) {
     setTitle(task?.title ?? ''); setDescription(task?.description ?? ''); setPriority(task?.priority ?? 'MEDIUM');
-    setPatentId(task?.patentId ? String(task.patentId) : ''); setProtectionRecordId(task?.protectionRecordId ? String(task.protectionRecordId) : '');
-    setParentMatterId(task?.matterId ? String(task.matterId) : matterId ? String(matterId) : ''); setError('');
+    setPatentId(task?.patentId ?? null); setProtectionRecordId(task?.protectionRecordId ?? null);
+    setParentMatterId(task?.matterId ?? matterId); setError('');
     }
   }, [open, task, matterId]);
+  useEffect(() => {
+    if (!open || matterId || availableMatters.isError || availableMatters.isFetchingNextPage || !availableMatters.hasNextPage) return;
+    void availableMatters.fetchNextPage();
+  }, [open, matterId, availableMatters.isError, availableMatters.isFetchingNextPage,
+    availableMatters.hasNextPage, availableMatters.fetchNextPage]);
+  useEffect(() => {
+    if (!open || task || availablePatents.isError || availablePatents.isFetchingNextPage || !availablePatents.hasNextPage) return;
+    void availablePatents.fetchNextPage();
+  }, [open, task, availablePatents.isError, availablePatents.isFetchingNextPage,
+    availablePatents.hasNextPage, availablePatents.fetchNextPage]);
+  useEffect(() => {
+    if (!open || task || availableProtections.isError || availableProtections.isFetchingNextPage || !availableProtections.hasNextPage) return;
+    void availableProtections.fetchNextPage();
+  }, [open, task, availableProtections.isError, availableProtections.isFetchingNextPage,
+    availableProtections.hasNextPage, availableProtections.fetchNextPage]);
+  const matters = availableMatters.data?.pages.flatMap((page) => page.content) ?? [];
+  const patents = availablePatents.data?.pages.flatMap((page) => page.content) ?? [];
+  const protections = availableProtections.data?.pages.flatMap((page) => page.content) ?? [];
+  const selectedMatter = matters.find((matter) => matter.id === parentMatterId) ?? null;
+  const selectedPatent = patents.find((patent) => patent.id === patentId) ?? null;
+  const selectedProtection = protections.find((record) => record.id === protectionRecordId) ?? null;
   async function submit() {
-    const patent = parseOptionalId(patentId); const protection = parseOptionalId(protectionRecordId); const matter = parseOptionalId(parentMatterId);
+    const patent = patentId; const protection = protectionRecordId; const matter = parentMatterId;
     if (!title.trim() || [patent, protection, matter].some(Number.isNaN)) { setError('Enter a task title and valid positive record IDs.'); return; }
+    if (matter === null && patent === null && protection === null) {
+      setError('Select a matter or enter a Patent ID or Protection record ID.'); return;
+    }
     setBusy(true); setError('');
     try { await onSave({ matterId: matter, patentId: patent, protectionRecordId: protection, title: title.trim(), description: description.trim() || null, priority }); }
     catch (reason) { setError(mutationMessage(reason)); } finally { setBusy(false); }
@@ -57,26 +109,114 @@ function TaskEditorDialog({ open, matterId, task, onClose, onSave }: {
       <TextField label="Task title" value={title} onChange={(event) => setTitle(event.target.value)} required inputProps={{ maxLength: 250 }} />
       <TextField label="Description" value={description} onChange={(event) => setDescription(event.target.value)} multiline minRows={3} />
       <TextField label="Priority" value={priority} onChange={(event) => setPriority(event.target.value)} helperText="Use the priority value configured by the server (for example, LOW, MEDIUM or HIGH)." />
-      {!matterId && <TextField label="Matter ID (optional)" type="number" value={parentMatterId} onChange={(event) => setParentMatterId(event.target.value)} />}
+      {!matterId && <>
+        <Autocomplete
+          options={matters}
+          value={selectedMatter}
+          onChange={(_event, selected) => setParentMatterId(selected?.id ?? null)}
+          isOptionEqualToValue={(option, value) => option.id === value.id}
+          getOptionLabel={(option) => `${option.matterNumber} — ${option.title}`}
+          loading={availableMatters.isLoading || availableMatters.isFetchingNextPage || availableMatters.hasNextPage}
+          disabled={availableMatters.isError || availableMatters.hasNextPage || availableMatters.isFetchingNextPage}
+          loadingText="Loading accessible matters…"
+          noOptionsText={availableMatters.isLoading ? 'Loading accessible matters…' : 'No accessible matters available'}
+          renderInput={(params) => <TextField {...params} label="Matter (optional)"
+            placeholder="Search by matter number or name"
+            helperText="At least one Matter, Patent, or Protection record is required."
+            InputProps={{ ...params.InputProps, endAdornment: <>{availableMatters.isFetchingNextPage && <CircularProgress color="inherit" size={18} />}{params.InputProps.endAdornment}</> }} />}
+        />
+        {availableMatters.isError && <ApiRequestError error={availableMatters.error}
+          retry={() => {
+            if (availableMatters.data && availableMatters.hasNextPage) void availableMatters.fetchNextPage();
+            else void availableMatters.refetch();
+          }} message="Accessible matters could not be loaded." />}
+      </>}
       {!task && <>
-        <TextField label="Patent ID (optional)" type="number" value={patentId} onChange={(event) => setPatentId(event.target.value)} />
-        <TextField label="Protection record ID (optional)" type="number" value={protectionRecordId} onChange={(event) => setProtectionRecordId(event.target.value)} />
+        <Autocomplete
+          options={patents}
+          value={selectedPatent}
+          onChange={(_event, selected) => setPatentId(selected?.id ?? null)}
+          isOptionEqualToValue={(option, value) => option.id === value.id}
+          getOptionLabel={(option) => `${option.identifierDisplay} · ${option.title ?? 'Untitled'} · ${option.jurisdictionCode}`}
+          loading={availablePatents.isLoading || availablePatents.isFetchingNextPage || availablePatents.hasNextPage}
+          disabled={availablePatents.isError || availablePatents.hasNextPage || availablePatents.isFetchingNextPage}
+          loadingText="Loading accessible patents…"
+          noOptionsText={availablePatents.isLoading ? 'Loading accessible patents…' : 'No accessible patents available'}
+          renderInput={(params) => <TextField {...params} label="Patent (optional)" placeholder="Search by patent number or title"
+            InputProps={{ ...params.InputProps, endAdornment: <>{availablePatents.isFetchingNextPage && <CircularProgress color="inherit" size={18} />}{params.InputProps.endAdornment}</> }} />}
+        />
+        {availablePatents.isError && <ApiRequestError error={availablePatents.error}
+          retry={() => {
+            if (availablePatents.data && availablePatents.hasNextPage) void availablePatents.fetchNextPage();
+            else void availablePatents.refetch();
+          }} message="Accessible patents could not be loaded." />}
+        <Autocomplete
+          options={protections}
+          value={selectedProtection}
+          onChange={(_event, selected) => setProtectionRecordId(selected?.id ?? null)}
+          isOptionEqualToValue={(option, value) => option.id === value.id}
+          getOptionLabel={(record) => `${record.externalIdentifier ?? `Protection record ${record.id}`} · ${record.protectionTypeLabel} · ${record.jurisdictionCode}${record.title ? ` · ${record.title}` : ''}`}
+          loading={availableProtections.isLoading || availableProtections.isFetchingNextPage || availableProtections.hasNextPage}
+          disabled={availableProtections.isError || availableProtections.hasNextPage || availableProtections.isFetchingNextPage}
+          loadingText="Loading accessible protection records…"
+          noOptionsText={availableProtections.isLoading ? 'Loading accessible protection records…' : 'No accessible protection records available'}
+          renderInput={(params) => <TextField {...params} label="Protection record (optional)"
+            placeholder="Search by identifier, type or title"
+            InputProps={{ ...params.InputProps, endAdornment: <>{availableProtections.isFetchingNextPage && <CircularProgress color="inherit" size={18} />}{params.InputProps.endAdornment}</> }} />}
+        />
+        {availableProtections.isError && <ApiRequestError error={availableProtections.error}
+          retry={() => {
+            if (availableProtections.data && availableProtections.hasNextPage) void availableProtections.fetchNextPage();
+            else void availableProtections.refetch();
+          }} message="Accessible protection records could not be loaded." />}
       </>}
     </Stack>
   </FormDialog>;
 }
 
 function AssigneeDialog({ task, onClose, onAdd }: { task: Task | null; onClose: () => void; onAdd: (taskId: number, userId: number) => Promise<void> }) {
-  const [userId, setUserId] = useState(''); const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
-  useEffect(() => { if (task) { setUserId(''); setError(''); } }, [task]);
+  const usersQuery = useInfiniteQuery({
+    queryKey: ['task-assignee-options', task?.id],
+    queryFn: ({ pageParam }) => matterApi.taskAssigneeOptions(task!.id, pageParam),
+    initialPageParam: 0,
+    getNextPageParam: (lastPage) => lastPage.pageNumber + 1 < lastPage.totalPages ? lastPage.pageNumber + 1 : undefined,
+    enabled: Boolean(task),
+  });
+  const [userId, setUserId] = useState<number | null>(null); const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
+  useEffect(() => { if (task) { setUserId(null); setError(''); } }, [task]);
+  useEffect(() => {
+    if (!task || usersQuery.isError || usersQuery.isFetchingNextPage || !usersQuery.hasNextPage) return;
+    void usersQuery.fetchNextPage();
+  }, [task, usersQuery.isError, usersQuery.isFetchingNextPage, usersQuery.hasNextPage, usersQuery.fetchNextPage]);
+  const users = usersQuery.data?.pages.flatMap((page) => page.content) ?? [];
+  const selectedUser = users.find((user) => user.userId === userId) ?? null;
   async function submit() {
-    const id = parseOptionalId(userId);
-    if (!task || !id || Number.isNaN(id)) { setError('Enter a valid positive user ID.'); return; }
+    if (!task || !userId) { setError('Select an active user to assign to this task.'); return; }
     setBusy(true); setError('');
-    try { await onAdd(task.id, id); onClose(); } catch (reason) { setError(mutationMessage(reason)); } finally { setBusy(false); }
+    try { await onAdd(task.id, userId); onClose(); } catch (reason) { setError(mutationMessage(reason)); } finally { setBusy(false); }
   }
   return <FormDialog open={Boolean(task)} title="Add task assignee" submitLabel="Add assignee" onClose={onClose} onSubmit={() => void submit()} busy={busy}>
-    <Stack spacing={2} sx={{ pt: 1 }}>{error && <Alert severity="error">{error}</Alert>}<TextField label="User ID" type="number" value={userId} onChange={(event) => setUserId(event.target.value)} helperText="Enter the authorized user's ID." /></Stack>
+    <Stack spacing={2} sx={{ pt: 1}}>
+      {error && <Alert severity="error" role="alert">{error}</Alert>}
+      <Autocomplete
+        options={users}
+        value={selectedUser}
+        onChange={(_event, selected) => setUserId(selected?.userId ?? null)}
+        isOptionEqualToValue={(option, value) => option.userId === value.userId}
+        getOptionLabel={(user) => `${user.displayName} — ${user.email}`}
+        loading={usersQuery.isLoading || usersQuery.isFetchingNextPage || usersQuery.hasNextPage}
+        disabled={usersQuery.isError || usersQuery.hasNextPage || usersQuery.isFetchingNextPage}
+        loadingText="Loading eligible users…"
+        noOptionsText={usersQuery.isLoading ? 'Loading eligible users…' : 'No active users available'}
+        renderInput={(params) => <TextField {...params} label="Assignee" placeholder="Search by name or email"
+          InputProps={{ ...params.InputProps, endAdornment: <>{usersQuery.isFetchingNextPage && <CircularProgress color="inherit" size={18} />}{params.InputProps.endAdornment}</> }} />}
+      />
+      {usersQuery.isError && <ApiRequestError error={usersQuery.error}
+        retry={() => {
+          if (usersQuery.data && usersQuery.hasNextPage) void usersQuery.fetchNextPage();
+          else void usersQuery.refetch();
+        }} message="Eligible users could not be loaded." />}
+    </Stack>
   </FormDialog>;
 }
 

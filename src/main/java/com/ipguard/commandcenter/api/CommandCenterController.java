@@ -28,9 +28,10 @@ public class CommandCenterController {
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size,
             @RequestParam(required = false) String reason,
             @RequestParam(required = false) Long matterId,
+            @RequestParam(required = false) String matterNumber,
             @RequestParam(required = false) String recordType,
             Authentication authentication) {
-        return commandCenter.verificationQueue(page, size, reason, matterId, recordType, authentication);
+        return commandCenter.verificationQueue(page, size, reason, matterId, matterNumber, recordType, authentication);
     }
 
     @GetMapping("/deadline-queue")
@@ -39,10 +40,11 @@ public class CommandCenterController {
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size,
             @RequestParam(required = false) String reason,
             @RequestParam(required = false) Long matterId,
+            @RequestParam(required = false) String matterNumber,
             @RequestParam(required = false) LocalDate dueDateFrom,
             @RequestParam(required = false) LocalDate dueDateTo,
             Authentication authentication) {
-        return commandCenter.deadlineQueue(page, size, reason, matterId,
+        return commandCenter.deadlineQueue(page, size, reason, matterId, matterNumber,
                 dueDateFrom, dueDateTo, authentication);
     }
 
@@ -52,20 +54,22 @@ public class CommandCenterController {
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size,
             @RequestParam(required = false) String reason,
             @RequestParam(required = false) Long matterId,
+            @RequestParam(required = false) String matterNumber,
             Authentication authentication) {
-        return commandCenter.unassignedTasksQueue(page, size, reason, matterId, authentication);
+        return commandCenter.unassignedTasksQueue(page, size, reason, matterId, matterNumber, authentication);
     }
 
     @GetMapping("/summary")
     public SummaryResponse summary(
             @RequestParam(required = false) Long matterId,
+            @RequestParam(required = false) String matterNumber,
             @RequestParam(required = false) String verificationReason,
             @RequestParam(required = false) String recordType,
             @RequestParam(required = false) String deadlineReason,
             @RequestParam(required = false) LocalDate dueDateFrom,
             @RequestParam(required = false) LocalDate dueDateTo,
             Authentication authentication) {
-        return commandCenter.summary(matterId, verificationReason, recordType,
+        return commandCenter.summary(matterId, matterNumber, verificationReason, recordType,
                 deadlineReason, dueDateFrom, dueDateTo, authentication);
     }
 }

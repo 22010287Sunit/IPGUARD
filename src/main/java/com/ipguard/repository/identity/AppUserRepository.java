@@ -13,6 +13,12 @@ import jakarta.persistence.LockModeType;
 
 public interface AppUserRepository extends JpaRepository<AppUser, Long> {
 
+    interface OwnerOption {
+        Long getUserId();
+        String getDisplayName();
+        String getEmail();
+    }
+
     Optional<AppUser> findByEmail(String email);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
@@ -22,4 +28,6 @@ public interface AppUserRepository extends JpaRepository<AppUser, Long> {
     boolean existsByEmail(String email);
 
     Page<AppUser> findAllByOrderByUserIdAsc(Pageable pageable);
+
+    Page<OwnerOption> findByAccountStatusOrderByDisplayNameAscUserIdAsc(String accountStatus, Pageable pageable);
 }

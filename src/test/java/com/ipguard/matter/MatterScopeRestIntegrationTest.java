@@ -344,6 +344,24 @@ class MatterScopeRestIntegrationTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1));
     }
 
+    @Test
+    void taskAssigneeOptionsRequireTaskEditAccessAndExcludeInactiveUsers() throws Exception {
+        long admin = userId(ADMIN_EMAIL);
+        long matterId = matter("assignee-options", admin);
+        long taskId = createTask(adminSession(), matterId);
+        long inactiveUser = disabledUser();
+
+        mvc.perform(get("/api/tasks/{id}/assignee-options", taskId).param("page", "0").param("size", "100")
+                        .session(adminSession()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath(("$.content[?(@.userId == " + inactiveUser + ")]")).isEmpty());
+
+        long unauthorized = user("assignee-options-no-grant", null, null, null);
+        mvc.perform(get("/api/tasks/{id}/assignee-options", taskId)
+                        .session(login(email(unauthorized))))
+                .andExpect(status().isForbidden());
+    }
+
     private org.springframework.test.web.servlet.ResultActions transition(String path, MockHttpSession session, String status) throws Exception {
         return mvc.perform(post(path).session(session).with(csrf()).contentType("application/json").content("{\"status\":\"" + status + "\"}"));
     }

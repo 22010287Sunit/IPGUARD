@@ -16,6 +16,7 @@ public final class TaskApiModels {
     public record TransitionTaskRequest(@NotBlank @Size(max = 20) String status) { }
     public record TaskAssigneeResponse(long userId, String email, String displayName, String status,
             Long assignedByUserId, Instant assignedAt) { }
+    public record TaskAssigneeOptionResponse(long userId, String displayName, String email) { }
     public record TaskResponse(long id, Long matterId, Long patentId, Long protectionRecordId,
             String title, String description, String status, String priority, long createdByUserId,
             Instant createdAt, Instant completedAt, List<TaskAssigneeResponse> assignees) { }
