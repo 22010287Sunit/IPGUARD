@@ -1,17 +1,14 @@
 services:
   mysql:
     image: mysql:8.4
-    container_name: ipguard-mysql
     restart: unless-stopped
     environment:
       MYSQL_DATABASE: ipguard
       MYSQL_USER: ipguard_app
       MYSQL_PASSWORD: ${MYSQL_APP_PASSWORD:?Set MYSQL_APP_PASSWORD in .env}
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
-    ports:
-      - "3307:3306"
     volumes:
-      - ipguard_mysql_data:/var/lib/mysql
+      - submission_mysql_data:/var/lib/mysql
     healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping --host=127.0.0.1 --user=root --password=\"$${MYSQL_ROOT_PASSWORD}\" --silent"]
       interval: 5s
@@ -34,6 +31,30 @@ services:
     depends_on:
       mysql:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "status=$$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8080/api/auth/me); test \"$$status\" = 200 -o \"$$status\" = 401"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 90s
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${IPGUARD_HTTP_PORT:-80}:80"
+    depends_on:
+      app:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
 
 volumes:
-  ipguard_mysql_data:
+  # Kept distinct from the local-development ipguard_mysql_data volume.
+  submission_mysql_data:

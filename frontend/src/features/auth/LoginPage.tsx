@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Alert, Box, Button, Card, CardContent, Stack, TextField, Typography } from '@mui/material';
-import { ArrowForward, Security } from '@mui/icons-material';
+import { Alert, Box, Button, Card, CardContent, Dialog, DialogContent, DialogTitle, IconButton, Stack, TextField, Tooltip, Typography } from '@mui/material';
+import { ArrowForward, Close, InfoOutlined, Security } from '@mui/icons-material';
 import { getLoginErrorMessage, useAuth } from './AuthProvider';
 
 interface LoginLocationState {
@@ -16,6 +16,7 @@ export function LoginPage() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
   const returnTo = (location.state as LoginLocationState | null)?.from?.pathname ?? '/command-center';
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -71,6 +72,71 @@ export function LoginPage() {
           </CardContent>
         </Card>
       </Box>
+      <Tooltip title="About IPGUARD">
+        <IconButton
+          aria-label="About IPGUARD"
+          onClick={() => setAboutOpen(true)}
+          sx={{
+            position: 'fixed',
+            left: 16,
+            bottom: 16,
+            zIndex: (theme) => theme.zIndex.modal + 1,
+            width: 40,
+            height: 40,
+            border: '1px solid',
+            borderColor: 'primary.main',
+            color: 'primary.dark',
+            bgcolor: 'background.paper',
+            boxShadow: 1,
+            '&:hover': { bgcolor: 'primary.light' },
+          }}
+        >
+          <InfoOutlined fontSize="small" />
+        </IconButton>
+      </Tooltip>
+      <Dialog open={aboutOpen} onClose={() => setAboutOpen(false)} fullWidth maxWidth="sm" scroll="paper">
+        <DialogTitle sx={{ pr: 7 }}>
+          About IPGUARD
+          <IconButton
+            aria-label="Close about IPGUARD"
+            onClick={() => setAboutOpen(false)}
+            sx={{ position: 'absolute', right: 8, top: 8, color: 'text.secondary' }}
+          >
+            <Close />
+          </IconButton>
+        </DialogTitle>
+        <DialogContent dividers sx={{ py: 2.5 }}>
+          <Stack spacing={2}>
+            <Box>
+              <Typography variant="subtitle1" component="h2" fontWeight={600}>IPGUARD</Typography>
+              <Typography color="text.secondary">A workspace for pharmaceutical patent operations. Certificate MVP.</Typography>
+            </Box>
+            <Box>
+              <Typography variant="subtitle1" component="h2" fontWeight={600}>First run</Typography>
+              <Typography color="text.secondary">
+                If no users exist, an administrator is created from BOOTSTRAP_ADMIN_EMAIL, BOOTSTRAP_ADMIN_DISPLAY_NAME and BOOTSTRAP_ADMIN_PASSWORD in .env. Changing these later does not update an existing account.
+              </Typography>
+            </Box>
+            <Box>
+              <Typography variant="subtitle1" component="h2" fontWeight={600}>Sign-in and account security</Typography>
+              <Typography color="text.secondary">
+                Sign in with that email and password. After 5 consecutive failed attempts, the account locks and an administrator must unlock it.
+              </Typography>
+            </Box>
+            <Box>
+              <Typography variant="subtitle1" component="h2" fontWeight={600}>What works</Typography>
+              <Box component="ul" sx={{ my: 0.5, pl: 2.5, color: 'text.secondary', '& li': { mb: 0.25 } }}>
+                <Typography component="li">Command Center verification, deadline and unassigned-task queues</Typography>
+                <Typography component="li">Portfolios, products, patents and patent families</Typography>
+                <Typography component="li">Protection timeline and legal matters</Typography>
+                <Typography component="li">Tasks and deadlines</Typography>
+                <Typography component="li">User and role administration (administrator access)</Typography>
+              </Box>
+            </Box>
+            <Typography color="text.secondary">Planning information only. Not legal advice or launch clearance.</Typography>
+          </Stack>
+        </DialogContent>
+      </Dialog>
     </Box>
   );
 }

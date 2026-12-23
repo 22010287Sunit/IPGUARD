@@ -1,8 +1,8 @@
-# Docker MySQL development database
+# Docker database workflows
 
-IPGUARD uses a dedicated MySQL 8.4 container for development. This database is separate from any MySQL server installed on Windows. The Compose service publishes container port `3306` on Windows host port `3307`; the existing Windows MySQL on `localhost:3306` is not used or changed by these instructions.
+IPGUARD has a production-style full-stack Compose configuration in the repository-root `compose.yaml` and a separate local-development MySQL configuration in `compose.dev.yaml`. Both use a dedicated MySQL 8.4 container, separate from any MySQL server installed on Windows. Only the development configuration publishes container port `3306` on Windows host port `3307`; it does not use or change Windows MySQL on `localhost:3306`.
 
-The database and `ipguard_app` account are initialized inside the container from `.env`. The named volume `ipguard_mysql_data` preserves Docker database data across container recreation. The application account is created by the MySQL image for the Docker `ipguard` database and receives database-scoped privileges.
+The database and `ipguard_app` account are initialized inside the container from `.env`. The local-development named volume `ipguard_mysql_data` preserves its data across container recreation. Production-style Compose uses a separate project-scoped `submission_mysql_data` volume. The application account is created by the MySQL image for the Docker `ipguard` database and receives database-scoped privileges.
 
 ## Configure credentials
 
@@ -19,18 +19,18 @@ The bootstrap settings are used only to create the initial administrator when th
 
 ## Start and inspect
 
-Start just the database:
+Start just the local-development database:
 
 ```powershell
-docker compose up -d mysql
-docker compose ps
-docker compose logs -f mysql
+docker compose -f compose.dev.yaml up -d mysql
+docker compose -f compose.dev.yaml ps
+docker compose -f compose.dev.yaml logs -f mysql
 ```
 
 Wait until the `mysql` service reports `healthy`. Verify the Docker database and login without contacting Windows MySQL:
 
 ```powershell
-docker compose exec mysql mysql -u ipguard_app -p ipguard -e "SELECT DATABASE(), @@port, VERSION();"
+docker compose -f compose.dev.yaml exec mysql mysql -u ipguard_app -p ipguard -e "SELECT DATABASE(), @@port, VERSION();"
 ```
 
 The command prompts for the `MYSQL_APP_PASSWORD` value from `.env`. To see health status and the volume:
@@ -43,7 +43,7 @@ docker volume inspect ipguard_ipguard_mysql_data
 Stop the containers and retain database contents:
 
 ```powershell
-docker compose down
+docker compose -f compose.dev.yaml down
 ```
 
 Do not use `docker compose down -v` unless you intentionally want to erase the Docker database volume. None of these commands target the Windows MySQL service.
@@ -63,20 +63,25 @@ Keep a separate Workbench connection for the existing Windows MySQL (typically `
 
 ## Run Spring Boot and Flyway
 
-The application defaults to `jdbc:mysql://localhost:3307/ipguard`, which is for running Spring Boot directly on Windows. `application.properties` imports `.env` for local development, so after creating `.env` run:
+The application defaults to `jdbc:mysql://localhost:3307/ipguard`, which is for running Spring Boot directly on Windows. `application.properties` imports `.env` for local development. Start the local database as described above, then run:
 
 ```powershell
 mvn spring-boot:run
 ```
 
-To run the application in Compose, build and start both services:
+## Full-stack Compose startup
+
+The root Compose configuration builds the production React bundle into an Nginx image, starts the Spring Boot app and MySQL, and publishes only the frontend on host port `80` by default. Set `IPGUARD_HTTP_PORT` in `.env` if that port is occupied. Use `docker compose up --build -d`, then open `http://localhost`. The app and database remain private to the Compose network. `frontend/nginx.conf` serves the SPA and proxies `/api/` to the backend on the same origin; browser cookies and CSRF headers therefore use the existing same-origin contract without CORS changes.
+
+Start the full stack:
 
 ```powershell
 docker compose up --build -d
-docker compose logs -f app
+docker compose ps
+docker compose logs -f mysql app frontend
 ```
 
-Compose supplies `jdbc:mysql://mysql:3306/ipguard`, the database password, and the three bootstrap administrator settings to the app, and waits for the MySQL health check. Flyway runs the repository migrations automatically at application startup. The migration set currently contains:
+Compose supplies `jdbc:mysql://mysql:3306/ipguard`, the database password, and all three bootstrap administrator settings to the app, and waits for MySQL health before starting it. The frontend waits for the backend health check, which accepts the expected unauthenticated HTTP 401 response as an indication that Spring Boot is ready. Flyway runs the repository migrations automatically at application startup. The migration set currently contains:
 
 - V1: authentication, roles, audit, and portfolio foundations
 - V2: products, patents, patent families, relationships, and status/term observations
