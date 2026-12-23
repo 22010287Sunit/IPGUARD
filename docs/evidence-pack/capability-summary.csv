@@ -1,0 +1,14 @@
+capability,evidenceLevel,toolEventCount,notes
+"Repository exploration and code understanding","Direct activity record; repository corroboration where available; not proof of AI authorship","","Conversation/tool logs directly document repository inspection; current source tree and Git history corroborate it."
+"Requirements analysis and product planning","Direct activity record; repository corroboration where available; not proof of AI authorship","","PRD, SDLC planning, open-question and implementation-planning threads are present."
+"Java and Spring Boot development","Direct activity record; repository corroboration where available; not proof of AI authorship","","Codex implementation sessions and matching Java source/test commits are present."
+"SQL and Flyway migration assistance","Direct activity record; repository corroboration where available; not proof of AI authorship","","Migration-focused sessions, Flyway commit subjects and migration files are present."
+"React and TypeScript development","Direct activity record; repository corroboration where available; not proof of AI authorship","","Frontend foundation/module sessions and matching frontend commits are present."
+"API integration","Direct activity record; repository corroboration where available; not proof of AI authorship","","Backend API and frontend integration discussion and repository changes are present."
+"Debugging and root-cause analysis","Direct activity record; repository corroboration where available; not proof of AI authorship","","Launcher, migration, authorization and runtime troubleshooting discussions are present."
+"Test generation and test analysis","Direct activity record; repository corroboration where available; not proof of AI authorship","","Test-file changes and build/test commands are recorded; individual results remain session-scoped."
+"Security and authorization","Direct activity record; repository corroboration where available; not proof of AI authorship","","Authentication, lockout, role assignment and matter/portfolio authorization threads and changes are present."
+"Docker and deployment assistance","Direct activity record; repository corroboration where available; not proof of AI authorship","","Docker/MySQL and full-stack deployment sessions and Compose changes are present."
+"Documentation generation and review","Direct activity record; repository corroboration where available; not proof of AI authorship","","PRD, README, deployment documentation and submission-preparation sessions are present."
+"Git and release preparation","Direct activity record; repository corroboration where available; not proof of AI authorship","","Git/release discussions and repository history are present; authorship remains the commit metadata’s claim."
+

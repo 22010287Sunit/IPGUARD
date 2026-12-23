@@ -181,7 +181,7 @@ echo [ERROR] npm was not found on PATH. Repair the Node.js installation and retr
 goto failed
 :mysql_not_ready
 echo [ERROR] MySQL is not reachable at 127.0.0.1 port 3307.
-echo Start the database first with docker compose up -d mysql.
+echo Start the database first with docker compose -f compose.dev.yaml up -d mysql.
 goto failed
 :backend_port_in_use
 echo [ERROR] Port 8080 is occupied, but IPGUARD did not answer with HTTP 200 or 401.

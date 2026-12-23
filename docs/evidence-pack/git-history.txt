@@ -1,0 +1,457 @@
+commit aff6785ddd93990357d94635a957d556f96a96b5	2026-12-01T18:07:06+05:30	2026-12-01T18:07:06+05:30	22010287Sunit	chore: establish IPGUARD project baseline
+
+A	.env.example
+A	.gitignore
+A	AGENTS.md
+A	Dockerfile
+A	compose.yaml
+A	database/current-schema.sql
+A	docs/DOCKER_DATABASE.md
+A	docs/ER_DIAGRAM.md
+A	docs/GLOSSARY.md
+A	docs/OPEN_QUESTIONS.md
+A	docs/PRD.md
+A	docs/mermaid-diagram.png
+A	pom.xml
+A	src/main/java/com/ipguard/IpguardApplication.java
+A	src/main/resources/application.properties
+A	src/main/resources/db/migration/.gitkeep
+commit afcf2811566aa400c89bbdd73ad54d8297f983d1	2026-12-01T22:07:36+05:30	2026-12-01T22:07:36+05:30	22010287Sunit	Add Flyway V1 Group A database migration
+
+A	src/main/resources/db/migration/V1__group_a_auth_audit_portfolio.sql
+commit fb8faa14197fcc45ed6c0c7630abf4ff2797bdd6	2026-12-01T23:08:04+05:30	2026-12-01T23:08:04+05:30	22010287Sunit	Implement Auth and Identity foundation
+
+M	.env.example
+M	pom.xml
+A	src/main/java/com/ipguard/bootstrap/BootstrapAdminRunner.java
+A	src/main/java/com/ipguard/bootstrap/BootstrapAdminService.java
+A	src/main/java/com/ipguard/domain/identity/AppUser.java
+A	src/main/java/com/ipguard/domain/identity/Permission.java
+A	src/main/java/com/ipguard/domain/identity/Role.java
+A	src/main/java/com/ipguard/domain/identity/RolePermission.java
+A	src/main/java/com/ipguard/domain/identity/RolePermissionId.java
+A	src/main/java/com/ipguard/domain/identity/UserRoleAssignment.java
+A	src/main/java/com/ipguard/repository/identity/AppUserRepository.java
+A	src/main/java/com/ipguard/repository/identity/PermissionRepository.java
+A	src/main/java/com/ipguard/repository/identity/RolePermissionRepository.java
+A	src/main/java/com/ipguard/repository/identity/RoleRepository.java
+A	src/main/java/com/ipguard/repository/identity/UserRoleAssignmentRepository.java
+A	src/main/java/com/ipguard/security/SecurityConfiguration.java
+A	src/test/java/com/ipguard/GroupAV1MigrationIntegrationTest.java
+A	src/test/java/com/ipguard/bootstrap/BootstrapAdminIntegrationTest.java
+commit ded6009f83d62fda2ca0eac08841d5d711facb38	2026-12-06T16:28:09+05:30	2026-12-06T16:28:09+05:30	22010287Sunit	Add Group B migration (V2): products, patents, observations
+
+A	src/main/resources/db/migration/V2__group_b_products_patents.sql
+A	src/test/java/com/ipguard/GroupBV2MigrationIntegrationTest.java
+commit 83383517f5a83854799d1a6ced43b6d2a405e25c	2026-12-06T16:47:15+05:30	2026-12-06T16:47:15+05:30	22010287Sunit	Add Group B migration and constraint integration tests
+
+M	src/test/java/com/ipguard/GroupBV2MigrationIntegrationTest.java
+commit 72e8fb7db1be0939b17f914650d962ca7cfe52ae	2026-12-06T18:29:24+05:30	2026-12-06T18:29:24+05:30	22010287Sunit	Add session login, logout, /me and role-based authorization with audit
+
+M	pom.xml
+A	src/main/java/com/ipguard/security/AuthController.java
+A	src/main/java/com/ipguard/security/DatabaseUserDetailsService.java
+M	src/main/java/com/ipguard/security/SecurityConfiguration.java
+M	src/main/resources/application.properties
+A	src/test/java/com/ipguard/security/AuthenticationIntegrationTest.java
+commit 04f9c0876f2fe100e2e023c37cfd94bf9b365687	2026-12-06T23:44:48+05:30	2026-12-06T23:44:48+05:30	22010287Sunit	Add session login, SPA-compatible CSRF handling and tests
+
+M	src/main/java/com/ipguard/security/SecurityConfiguration.java
+M	src/test/java/com/ipguard/security/AuthenticationIntegrationTest.java
+commit be6e9d574ae1d47b8048fbca6c048e0f2f0c5436	2026-12-07T14:15:13+05:30	2026-12-07T14:15:13+05:30	22010287Sunit	feat: implement Products and Portfolios REST APIs
+
+M	pom.xml
+A	src/main/java/com/ipguard/domain/product/Portfolio.java
+A	src/main/java/com/ipguard/domain/product/Product.java
+A	src/main/java/com/ipguard/product/api/ApiExceptionHandler.java
+A	src/main/java/com/ipguard/product/api/OpenApiConfiguration.java
+A	src/main/java/com/ipguard/product/api/PortfolioController.java
+A	src/main/java/com/ipguard/product/api/ProductApiMapper.java
+A	src/main/java/com/ipguard/product/api/ProductApiModels.java
+A	src/main/java/com/ipguard/product/api/ProductController.java
+A	src/main/java/com/ipguard/product/service/AuditEventWriter.java
+A	src/main/java/com/ipguard/product/service/GlobalPermissionAuthorizer.java
+A	src/main/java/com/ipguard/product/service/PortfolioService.java
+A	src/main/java/com/ipguard/product/service/ProductApiExceptions.java
+A	src/main/java/com/ipguard/product/service/ProductService.java
+A	src/main/java/com/ipguard/repository/product/PortfolioProductLink.java
+A	src/main/java/com/ipguard/repository/product/PortfolioProductRepository.java
+A	src/main/java/com/ipguard/repository/product/PortfolioRepository.java
+A	src/main/java/com/ipguard/repository/product/ProductRepository.java
+M	src/main/java/com/ipguard/security/SecurityConfiguration.java
+M	src/main/resources/application.properties
+A	src/test/java/com/ipguard/product/ProductPortfolioIntegrationTest.java
+commit ccd2467c7de3ebd8dd95891e2d9306b6f6a485a7	2026-12-07T15:56:23+05:30	2026-12-07T15:56:23+05:30	22010287Sunit	feat: patent records and status observations API
+
+A	src/main/java/com/ipguard/domain/patent/CurrentObservationSelector.java
+A	src/main/java/com/ipguard/domain/patent/Jurisdiction.java
+A	src/main/java/com/ipguard/domain/patent/PatentIdentifierNormalizer.java
+A	src/main/java/com/ipguard/domain/patent/PatentRecord.java
+A	src/main/java/com/ipguard/domain/patent/PatentStatusObservation.java
+A	src/main/java/com/ipguard/domain/patent/SourceReference.java
+A	src/main/java/com/ipguard/domain/patent/StandardStatusCode.java
+A	src/main/java/com/ipguard/patent/api/PatentApiMapper.java
+A	src/main/java/com/ipguard/patent/api/PatentApiModels.java
+A	src/main/java/com/ipguard/patent/api/PatentRecordController.java
+A	src/main/java/com/ipguard/patent/api/PatentStatusObservationController.java
+A	src/main/java/com/ipguard/patent/api/SourceReferenceController.java
+A	src/main/java/com/ipguard/patent/api/StatusVerificationController.java
+A	src/main/java/com/ipguard/patent/service/PatentRecordService.java
+A	src/main/java/com/ipguard/patent/service/PatentStatusObservationService.java
+A	src/main/java/com/ipguard/patent/service/SourceReferenceService.java
+M	src/main/java/com/ipguard/product/api/ApiExceptionHandler.java
+M	src/main/java/com/ipguard/product/service/ProductApiExceptions.java
+A	src/main/java/com/ipguard/repository/patent/JurisdictionRepository.java
+A	src/main/java/com/ipguard/repository/patent/PatentRecordRepository.java
+A	src/main/java/com/ipguard/repository/patent/PatentStatusObservationRepository.java
+A	src/main/java/com/ipguard/repository/patent/SourceReferenceRepository.java
+A	src/main/java/com/ipguard/repository/patent/StandardStatusCodeRepository.java
+M	src/main/java/com/ipguard/security/SecurityConfiguration.java
+A	src/test/java/com/ipguard/patent/CurrentObservationSelectorTest.java
+A	src/test/java/com/ipguard/patent/PatentApiIntegrationTest.java
+commit cd3f6137950e688301fb45bfc99aa4fd2c2eedae	2026-12-07T17:16:02+05:30	2026-12-07T17:16:02+05:30	22010287Sunit	feat: product-patent associations API
+
+A	ipguard-review.diff
+A	src/main/java/com/ipguard/domain/product/ProductPatentAssociation.java
+A	src/main/java/com/ipguard/domain/product/ProductPatentReviewState.java
+M	src/main/java/com/ipguard/product/api/ApiExceptionHandler.java
+A	src/main/java/com/ipguard/product/api/AssociationDisclaimer.java
+A	src/main/java/com/ipguard/product/api/ProductPatentAssociationController.java
+A	src/main/java/com/ipguard/product/api/ProductPatentAssociationModels.java
+A	src/main/java/com/ipguard/product/service/ProductPatentAssociationService.java
+A	src/main/java/com/ipguard/repository/product/ProductPatentAssociationRepository.java
+A	src/test/java/com/ipguard/product/ProductPatentAssociationIntegrationTest.java
+commit a7d8348e7681c74cbc0d2f254ee3846a8f8e9076	2026-12-07T23:21:31+05:30	2026-12-07T23:21:31+05:30	22010287Sunit	feat: implement protection timeline module
+
+A	src/main/java/com/ipguard/domain/protection/ProtectionObservation.java
+A	src/main/java/com/ipguard/domain/protection/ProtectionProduct.java
+A	src/main/java/com/ipguard/domain/protection/ProtectionProductId.java
+A	src/main/java/com/ipguard/domain/protection/ProtectionRecord.java
+A	src/main/java/com/ipguard/domain/protection/ProtectionType.java
+A	src/main/java/com/ipguard/protection/api/ProtectionApiMapper.java
+A	src/main/java/com/ipguard/protection/api/ProtectionApiModels.java
+A	src/main/java/com/ipguard/protection/api/ProtectionObservationController.java
+A	src/main/java/com/ipguard/protection/api/ProtectionProductController.java
+A	src/main/java/com/ipguard/protection/api/ProtectionRecordController.java
+A	src/main/java/com/ipguard/protection/api/ProtectionTypeController.java
+A	src/main/java/com/ipguard/protection/api/ProtectionVerificationController.java
+A	src/main/java/com/ipguard/protection/service/ProtectionObservationService.java
+A	src/main/java/com/ipguard/protection/service/ProtectionRecordService.java
+A	src/main/java/com/ipguard/repository/protection/ProtectionObservationRepository.java
+A	src/main/java/com/ipguard/repository/protection/ProtectionProductRepository.java
+A	src/main/java/com/ipguard/repository/protection/ProtectionRecordRepository.java
+A	src/main/java/com/ipguard/repository/protection/ProtectionTypeRepository.java
+M	src/main/java/com/ipguard/security/SecurityConfiguration.java
+A	src/main/resources/db/migration/V3__group_c_protection.sql
+M	src/test/java/com/ipguard/GroupBV2MigrationIntegrationTest.java
+A	src/test/java/com/ipguard/protection/ProtectionTimelineIntegrationTest.java
+commit d5a2a30ecfdd1f36cfac4db9012d2816b748713a	2026-12-08T22:10:55+05:30	2026-12-08T22:10:55+05:30	22010287Sunit	feat: add portfolio authorization, role-assignment API and patent family membership
+
+M	docs/OPEN_QUESTIONS.md
+A	src/main/java/com/ipguard/admin/RoleAssignmentAdminController.java
+A	src/main/java/com/ipguard/admin/RoleAssignmentAdminService.java
+A	src/main/java/com/ipguard/admin/RoleAssignmentModels.java
+A	src/main/java/com/ipguard/patent/api/PatentFamilyController.java
+A	src/main/java/com/ipguard/patent/api/PatentFamilyModels.java
+A	src/main/java/com/ipguard/patent/service/PatentFamilyService.java
+M	src/main/java/com/ipguard/patent/service/PatentRecordService.java
+M	src/main/java/com/ipguard/patent/service/PatentStatusObservationService.java
+A	src/main/java/com/ipguard/product/service/AuthorizationDenialAudit.java
+M	src/main/java/com/ipguard/product/service/GlobalPermissionAuthorizer.java
+M	src/main/java/com/ipguard/product/service/PortfolioService.java
+M	src/main/java/com/ipguard/product/service/ProductApiExceptions.java
+M	src/main/java/com/ipguard/product/service/ProductPatentAssociationService.java
+M	src/main/java/com/ipguard/product/service/ProductService.java
+M	src/main/java/com/ipguard/protection/service/ProtectionObservationService.java
+M	src/main/java/com/ipguard/protection/service/ProtectionRecordService.java
+M	src/main/java/com/ipguard/security/SecurityConfiguration.java
+A	src/test/java/com/ipguard/security/AuthorizationAndRoleAssignmentIntegrationTest.java
+commit 3cef8abd895dfb595f11cc9da5bb3b864f6027f8	2026-12-08T22:59:31+05:30	2026-12-08T22:59:31+05:30	22010287Sunit	feat: enforce portfolio-scoped resource authorization
+
+M	AGENTS.md
+M	src/main/java/com/ipguard/patent/service/PatentRecordService.java
+M	src/main/java/com/ipguard/product/service/GlobalPermissionAuthorizer.java
+M	src/main/java/com/ipguard/product/service/PortfolioService.java
+M	src/main/java/com/ipguard/product/service/ProductPatentAssociationService.java
+M	src/main/java/com/ipguard/product/service/ProductService.java
+M	src/main/java/com/ipguard/repository/patent/PatentRecordRepository.java
+M	src/main/java/com/ipguard/repository/product/PortfolioRepository.java
+M	src/main/java/com/ipguard/repository/product/ProductRepository.java
+M	src/test/java/com/ipguard/security/AuthorizationAndRoleAssignmentIntegrationTest.java
+commit 6ea4afe943d6b42d40a659e75ab79db908e07590	2026-12-08T23:33:38+05:30	2026-12-08T23:33:38+05:30	22010287Sunit	feat: scope authorization across products, patents, associations and protection timeline
+
+M	src/main/java/com/ipguard/patent/service/PatentFamilyService.java
+M	src/main/java/com/ipguard/product/service/ProductPatentAssociationService.java
+M	src/main/java/com/ipguard/protection/service/ProtectionRecordService.java
+M	src/main/java/com/ipguard/repository/protection/ProtectionRecordRepository.java
+M	src/test/java/com/ipguard/protection/ProtectionTimelineIntegrationTest.java
+commit b7fbc47015065b89557cf616d1f7c0a88bb7b11e	2026-12-09T15:52:25+05:30	2026-12-09T15:52:25+05:30	22010287Sunit	feat: complete patent portfolio and Group B APIs
+
+A	src/main/java/com/ipguard/domain/patent/PatentRelationship.java
+A	src/main/java/com/ipguard/domain/patent/PatentRelationshipState.java
+A	src/main/java/com/ipguard/domain/patent/PatentRelationshipType.java
+A	src/main/java/com/ipguard/domain/patent/PatentTermObservation.java
+M	src/main/java/com/ipguard/patent/api/PatentFamilyController.java
+M	src/main/java/com/ipguard/patent/api/PatentFamilyModels.java
+A	src/main/java/com/ipguard/patent/api/PatentRelationshipController.java
+A	src/main/java/com/ipguard/patent/api/PatentRelationshipModels.java
+A	src/main/java/com/ipguard/patent/api/PatentTermObservationController.java
+A	src/main/java/com/ipguard/patent/api/PatentTermObservationModels.java
+A	src/main/java/com/ipguard/patent/api/PatentTermVerificationController.java
+M	src/main/java/com/ipguard/patent/service/PatentFamilyService.java
+A	src/main/java/com/ipguard/patent/service/PatentRelationshipService.java
+A	src/main/java/com/ipguard/patent/service/PatentTermObservationService.java
+M	src/main/java/com/ipguard/product/api/PortfolioController.java
+M	src/main/java/com/ipguard/product/api/ProductApiMapper.java
+M	src/main/java/com/ipguard/product/api/ProductApiModels.java
+M	src/main/java/com/ipguard/product/service/PortfolioService.java
+A	src/main/java/com/ipguard/repository/patent/PatentRelationshipRepository.java
+A	src/main/java/com/ipguard/repository/patent/PatentTermObservationRepository.java
+A	src/main/java/com/ipguard/repository/product/PortfolioPatentLink.java
+A	src/main/java/com/ipguard/repository/product/PortfolioPatentRepository.java
+M	src/test/java/com/ipguard/patent/PatentApiIntegrationTest.java
+M	src/test/java/com/ipguard/security/AuthorizationAndRoleAssignmentIntegrationTest.java
+commit 178a2ac993d1f7dccdadb7dd9025f54559a4dab7	2026-12-09T18:31:01+05:30	2026-12-09T18:31:01+05:30	22010287Sunit	feat(frontend): establish application foundation and authentication
+
+A	frontend/.env.example
+A	frontend/.gitignore
+A	frontend/index.html
+A	frontend/package-lock.json
+A	frontend/package.json
+A	frontend/src/api/apiClient.ts
+A	frontend/src/api/apiErrors.ts
+A	frontend/src/api/authApi.ts
+A	frontend/src/components/common/ConfirmationDialog.tsx
+A	frontend/src/components/common/DataTable.tsx
+A	frontend/src/components/common/DisclaimerBanner.tsx
+A	frontend/src/components/common/EmptyState.tsx
+A	frontend/src/components/common/ErrorState.tsx
+A	frontend/src/components/common/FormDialog.tsx
+A	frontend/src/components/common/LoadingState.tsx
+A	frontend/src/components/common/PageHeader.tsx
+A	frontend/src/components/common/SearchField.tsx
+A	frontend/src/components/common/StatusBadge.tsx
+A	frontend/src/features/auth/AuthProvider.tsx
+A	frontend/src/features/auth/LoginPage.tsx
+A	frontend/src/layout/AppShell.tsx
+A	frontend/src/layout/navigation.tsx
+A	frontend/src/main.tsx
+A	frontend/src/pages/CommandCenterPage.tsx
+A	frontend/src/pages/PlaceholderPage.tsx
+A	frontend/src/routes/AppRoutes.tsx
+A	frontend/src/theme/theme.ts
+A	frontend/src/types/auth.ts
+A	frontend/tsconfig.json
+A	frontend/vite.config.ts
+commit 8f7fb7870510b34a36d465440de5a7d9e588a182	2026-12-10T08:55:22+05:30	2026-12-10T08:55:22+05:30	22010287Sunit	feat(auth): add administrator user management
+
+A	src/main/java/com/ipguard/admin/PasswordPolicy.java
+M	src/main/java/com/ipguard/admin/RoleAssignmentAdminService.java
+M	src/main/java/com/ipguard/admin/RoleAssignmentModels.java
+A	src/main/java/com/ipguard/admin/UserAdminController.java
+A	src/main/java/com/ipguard/admin/UserAdminService.java
+A	src/main/java/com/ipguard/admin/UserManagementModels.java
+M	src/main/java/com/ipguard/domain/identity/AppUser.java
+M	src/main/java/com/ipguard/repository/identity/AppUserRepository.java
+A	src/main/resources/db/migration/V4__account_status_active_disabled.sql
+A	src/test/java/com/ipguard/admin/UserManagementIntegrationTest.java
+M	src/test/java/com/ipguard/security/AuthorizationAndRoleAssignmentIntegrationTest.java
+commit 13a73a1c87624f0b8578c2af1638c50481ec7295	2026-12-10T11:04:09+05:30	2026-12-10T11:04:09+05:30	22010287Sunit	feat(auth): implement account lockout and recovery
+
+M	src/main/java/com/ipguard/admin/UserAdminController.java
+M	src/main/java/com/ipguard/admin/UserAdminService.java
+M	src/main/java/com/ipguard/admin/UserManagementModels.java
+M	src/main/java/com/ipguard/domain/identity/AppUser.java
+M	src/main/java/com/ipguard/product/service/AuditEventWriter.java
+M	src/main/java/com/ipguard/repository/identity/AppUserRepository.java
+A	src/main/java/com/ipguard/security/AccountAccessFilter.java
+M	src/main/java/com/ipguard/security/AuthController.java
+M	src/main/java/com/ipguard/security/SecurityConfiguration.java
+M	src/main/resources/application.properties
+A	src/main/resources/db/migration/V5__login_lockout_and_required_password_change.sql
+M	src/test/java/com/ipguard/security/AuthenticationIntegrationTest.java
+A	src/test/java/com/ipguard/security/AuthenticationLockoutIntegrationTest.java
+commit 7f0adf34e09a48ad84b4ba9c173569ca0c92d454	2026-12-10T11:43:29+05:30	2026-12-10T11:43:29+05:30	22010287Sunit	test(db): align Group B migration test with current schema
+
+M	src/test/java/com/ipguard/GroupBV2MigrationIntegrationTest.java
+commit 7bf2f383deae123b4d94061c14f31ca61f14ad55	2026-12-12T16:55:46+05:30	2026-12-12T16:55:46+05:30	22010287Sunit	Bat file for start stop and Juridiction changes
+
+A	README.md
+M	frontend/src/api/apiClient.ts
+M	frontend/src/api/apiErrors.ts
+M	frontend/src/api/authApi.ts
+M	frontend/src/components/common/StatusBadge.tsx
+A	frontend/src/features/admin/AdminUsersPage.tsx
+A	frontend/src/features/admin/api.ts
+A	frontend/src/features/admin/components/CreateUserDialog.tsx
+A	frontend/src/features/admin/components/ManageRolesDialog.tsx
+A	frontend/src/features/admin/components/ResetPasswordDialog.tsx
+A	frontend/src/features/admin/hooks/useAdminUsers.ts
+A	frontend/src/features/admin/types.ts
+M	frontend/src/features/auth/AuthProvider.tsx
+M	frontend/src/features/auth/LoginPage.tsx
+A	frontend/src/features/auth/RequiredPasswordChangePage.tsx
+A	frontend/src/features/group-b/PatentDetailPage.tsx
+A	frontend/src/features/group-b/PatentsPage.tsx
+A	frontend/src/features/group-b/PortfolioDetailPage.tsx
+A	frontend/src/features/group-b/PortfoliosPage.tsx
+A	frontend/src/features/group-b/ProductDetailPage.tsx
+A	frontend/src/features/group-b/ProductsPage.tsx
+A	frontend/src/features/group-b/api.ts
+A	frontend/src/features/group-b/components/AssociationFormDialog.tsx
+A	frontend/src/features/group-b/components/GroupBCommon.tsx
+A	frontend/src/features/group-b/components/GroupBSelect.tsx
+A	frontend/src/features/group-b/components/JurisdictionSelect.tsx
+A	frontend/src/features/group-b/components/PatentFormDialog.tsx
+A	frontend/src/features/group-b/components/PortfolioAssignmentDialog.tsx
+A	frontend/src/features/group-b/components/PortfolioFormDialog.tsx
+A	frontend/src/features/group-b/components/ProductFormDialog.tsx
+A	frontend/src/features/group-b/hooks.ts
+A	frontend/src/features/group-b/types.ts
+M	frontend/src/routes/AppRoutes.tsx
+M	frontend/src/theme/theme.ts
+M	frontend/src/types/auth.ts
+M	src/main/java/com/ipguard/admin/UserAdminController.java
+M	src/main/java/com/ipguard/admin/UserAdminService.java
+M	src/main/java/com/ipguard/admin/UserManagementModels.java
+M	src/main/java/com/ipguard/domain/identity/AppUser.java
+A	src/main/java/com/ipguard/patent/api/JurisdictionApiModels.java
+A	src/main/java/com/ipguard/patent/api/JurisdictionController.java
+A	src/main/java/com/ipguard/patent/service/JurisdictionService.java
+M	src/main/java/com/ipguard/repository/patent/JurisdictionRepository.java
+M	src/main/java/com/ipguard/security/AccountAccessFilter.java
+M	src/main/java/com/ipguard/security/AuthController.java
+M	src/main/java/com/ipguard/security/SecurityConfiguration.java
+M	src/test/java/com/ipguard/admin/UserManagementIntegrationTest.java
+M	src/test/java/com/ipguard/patent/PatentApiIntegrationTest.java
+M	src/test/java/com/ipguard/security/AuthenticationIntegrationTest.java
+M	src/test/java/com/ipguard/security/AuthenticationLockoutIntegrationTest.java
+A	start-ipguard.bat
+A	stop-ipguard.bat
+commit 3442197125cb0c778b126a13a96ece2e66132fa2	2026-12-14T16:54:20+05:30	2026-12-14T16:54:20+05:30	22010287Sunit	chore: ignore audit folder
+
+M	.gitignore
+commit 01599ee3dae33897eba634ac1c43ea32bf5c8822	2026-12-14T16:55:04+05:30	2026-12-14T16:55:04+05:30	22010287Sunit	feat: add current protection observation endpoint
+
+M	docs/ER_DIAGRAM.md
+M	docs/PRD.md
+M	src/main/java/com/ipguard/protection/api/ProtectionApiModels.java
+M	src/main/java/com/ipguard/protection/api/ProtectionObservationController.java
+M	src/main/java/com/ipguard/protection/service/ProtectionObservationService.java
+M	src/main/java/com/ipguard/repository/protection/ProtectionObservationRepository.java
+M	src/test/java/com/ipguard/protection/ProtectionTimelineIntegrationTest.java
+commit ea2c8dbfe5ad5fbd693a89275bd00042f091371d	2026-12-14T16:55:06+05:30	2026-12-14T16:55:06+05:30	22010287Sunit	feat: add Group D schema (V6)
+
+A	src/main/resources/db/migration/V6__group_d_matters_tasks_documents.sql
+A	src/test/java/com/ipguard/GroupDV6MigrationIntegrationTest.java
+commit 3dcadf648890232edfb6a962d8ed177b8c16288f	2026-12-14T16:57:18+05:30	2026-12-14T16:57:18+05:30	22010287Sunit	test: relax Group B Flyway version assertion for later migrations
+
+M	src/test/java/com/ipguard/GroupBV2MigrationIntegrationTest.java
+commit 7d5aeff4ad27959e7b112f88243f8d444671b970	2026-12-16T22:07:12+05:30	2026-12-16T22:07:12+05:30	22010287Sunit	DB Migration completed with 43 tables as per ER Diagram
+
+A	src/main/resources/db/migration/V7__group_e_approvals_notifications.sql
+M	src/test/java/com/ipguard/GroupDV6MigrationIntegrationTest.java
+A	src/test/java/com/ipguard/GroupEV7MigrationIntegrationTest.java
+commit cad9de5f08d09515b27ce67bd211fdc0b82e0364	2026-12-16T23:26:25+05:30	2026-12-16T23:26:25+05:30	22010287Sunit	feat: implement matter task and deadline workflows
+
+M	docs/ER_DIAGRAM.md
+M	docs/PRD.md
+M	src/main/java/com/ipguard/admin/RoleAssignmentAdminService.java
+M	src/main/java/com/ipguard/admin/RoleAssignmentModels.java
+A	src/main/java/com/ipguard/matter/api/DeadlineApiModels.java
+A	src/main/java/com/ipguard/matter/api/DeadlineController.java
+A	src/main/java/com/ipguard/matter/api/MatterApiModels.java
+A	src/main/java/com/ipguard/matter/api/MatterController.java
+A	src/main/java/com/ipguard/matter/api/TaskApiModels.java
+A	src/main/java/com/ipguard/matter/api/TaskController.java
+A	src/main/java/com/ipguard/matter/service/DeadlineService.java
+A	src/main/java/com/ipguard/matter/service/MatterService.java
+A	src/main/java/com/ipguard/matter/service/TaskService.java
+M	src/main/java/com/ipguard/product/api/ApiExceptionHandler.java
+M	src/main/java/com/ipguard/product/service/AuthorizationDenialAudit.java
+M	src/main/java/com/ipguard/product/service/GlobalPermissionAuthorizer.java
+A	src/test/java/com/ipguard/matter/MatterScopeRestIntegrationTest.java
+commit 2a7c114e360ea906f3f00252705581ae0ffdfe19	2026-12-22T20:17:47+05:30	2026-12-22T20:17:47+05:30	22010287Sunit	Save current project state before submission
+
+M	.env.example
+M	.gitignore
+M	compose.yaml
+M	docs/DOCKER_DATABASE.md
+M	docs/PRD.md
+M	frontend/src/api/apiErrors.ts
+A	frontend/src/components/common/ApiRequestState.tsx
+M	frontend/src/features/admin/AdminUsersPage.tsx
+M	frontend/src/features/admin/api.ts
+M	frontend/src/features/admin/components/ManageRolesDialog.tsx
+M	frontend/src/features/admin/hooks/useAdminUsers.ts
+M	frontend/src/features/admin/types.ts
+A	frontend/src/features/command-center/api.ts
+A	frontend/src/features/matters/WorkPanels.tsx
+A	frontend/src/features/matters/api.ts
+A	frontend/src/features/patent-families/PatentFamiliesPage.tsx
+A	frontend/src/features/patent-families/api.ts
+A	frontend/src/features/protection-timeline/api.ts
+M	frontend/src/pages/CommandCenterPage.tsx
+A	frontend/src/pages/MattersPage.tsx
+A	frontend/src/pages/ProtectionTimelinePage.tsx
+A	frontend/src/pages/TasksDeadlinesPage.tsx
+M	frontend/src/routes/AppRoutes.tsx
+M	src/main/java/com/ipguard/admin/RoleAssignmentAdminController.java
+M	src/main/java/com/ipguard/admin/RoleAssignmentAdminService.java
+M	src/main/java/com/ipguard/admin/RoleAssignmentModels.java
+M	src/main/java/com/ipguard/bootstrap/BootstrapAdminService.java
+A	src/main/java/com/ipguard/commandcenter/api/CommandCenterApiModels.java
+A	src/main/java/com/ipguard/commandcenter/api/CommandCenterController.java
+A	src/main/java/com/ipguard/commandcenter/service/CommandCenterRepository.java
+A	src/main/java/com/ipguard/commandcenter/service/CommandCenterService.java
+M	src/main/resources/application.properties
+A	src/main/resources/db/migration/V8__role_assignment_uniqueness.sql
+M	src/test/java/com/ipguard/admin/UserManagementIntegrationTest.java
+A	src/test/java/com/ipguard/commandcenter/CommandCenterIntegrationTest.java
+M	src/test/java/com/ipguard/security/AuthorizationAndRoleAssignmentIntegrationTest.java
+commit ce3849231b243d1a536f3264579a6a6c177136ce	2026-12-22T23:53:50+05:30	2026-12-22T23:53:50+05:30	22010287Sunit	feat: improve task entity selection and matter filtering
+
+M	frontend/src/api/apiErrors.ts
+M	frontend/src/features/auth/AuthProvider.tsx
+M	frontend/src/features/command-center/api.ts
+M	frontend/src/features/matters/WorkPanels.tsx
+M	frontend/src/features/matters/api.ts
+M	frontend/src/pages/CommandCenterPage.tsx
+M	frontend/src/pages/MattersPage.tsx
+M	frontend/src/pages/TasksDeadlinesPage.tsx
+M	frontend/src/types/auth.ts
+M	src/main/java/com/ipguard/commandcenter/api/CommandCenterApiModels.java
+M	src/main/java/com/ipguard/commandcenter/api/CommandCenterController.java
+M	src/main/java/com/ipguard/commandcenter/service/CommandCenterRepository.java
+M	src/main/java/com/ipguard/commandcenter/service/CommandCenterService.java
+M	src/main/java/com/ipguard/matter/api/MatterApiModels.java
+M	src/main/java/com/ipguard/matter/api/MatterController.java
+M	src/main/java/com/ipguard/matter/api/TaskApiModels.java
+M	src/main/java/com/ipguard/matter/api/TaskController.java
+M	src/main/java/com/ipguard/matter/service/MatterService.java
+M	src/main/java/com/ipguard/matter/service/TaskService.java
+M	src/main/java/com/ipguard/product/service/GlobalPermissionAuthorizer.java
+M	src/main/java/com/ipguard/repository/identity/AppUserRepository.java
+M	src/main/java/com/ipguard/security/AuthController.java
+M	src/test/java/com/ipguard/commandcenter/CommandCenterIntegrationTest.java
+M	src/test/java/com/ipguard/matter/MatterScopeRestIntegrationTest.java
+commit a869bec315d7817fa0e499e86be9076678cd32b0	2026-12-23T23:43:12+05:30	2026-12-23T23:43:12+05:30	22010287Sunit	Add Docker full-stack setup and submission updates
+
+M	.env.example
+M	Dockerfile
+M	README.md
+A	compose.dev.yaml
+M	compose.yaml
+M	docs/DOCKER_DATABASE.md
+A	frontend/.dockerignore
+A	frontend/Dockerfile
+A	frontend/nginx.conf
+M	frontend/src/features/auth/LoginPage.tsx
+commit 2611a1335fff7ea3c1f6f127501b044f9edf726d	2026-12-24T00:20:18+05:30	2026-12-24T00:20:18+05:30	22010287Sunit	Add IPGUARD screenshots to README
+
+M	README.md
+A	docs/screenshots/Administration_UserManagement.png
+A	docs/screenshots/CommandCenter.png
+A	docs/screenshots/LegalMatters.png
+A	docs/screenshots/login_page.png
+
